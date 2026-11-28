@@ -30,6 +30,10 @@
           if (typeof CASES_DB !== 'undefined') {
             CASES_DB[key] = val;
           }
+          const statusUrl = r.case_status_url || (r.data_json && r.data_json.case_status_url);
+          if (statusUrl && typeof window.registerCaseStatusUrl === 'function') {
+            window.registerCaseStatusUrl(code, r.case_no, r.case_year, statusUrl);
+          }
         }
       });
       localStorage.setItem('phc_local_cases_db', JSON.stringify(localStore));
@@ -136,7 +140,9 @@
       }
       
       const results = await Promise.all(promises);
-      return results.flat();
+      const flattened = results.flat();
+      syncToLocalCasesCache(flattened);
+      return flattened;
     },
 
     async getRecentCaseRecords(limit = 1000) {
