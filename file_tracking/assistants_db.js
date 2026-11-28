@@ -5734,5 +5734,16 @@ const ASSISTANTS_DB =
   "215/2026": "Dhananjay Kumar Singh",
   "216/2026": "Dhananjay Kumar Singh",
   "217/2026": "Dhananjay Kumar Singh",
-  "218/2026": "Dhananjay Kumar Singh"
+  "218/2026": "Dhananjay Kumar Singh",
+  "781/1980": "Dhananjay Kumar Singh",
+  "578/2000": "Dhananjay Kumar Singh",
+  "57/2012": "Dhananjay Kumar Singh",
+  "219/2026": "Dhananjay Kumar Singh",
+  "220/2026": "Dhananjay Kumar Singh",
+  "221/2026": "Dhananjay Kumar Singh",
+  "222/2026": "Dhananjay Kumar Singh",
+  "223/2026": "Dhananjay Kumar Singh",
+  "224/2026": "Dhananjay Kumar Singh",
+  "225/2026": "Dhananjay Kumar Singh",
+  "226/2026": "Dhananjay Kumar Singh"
 };
