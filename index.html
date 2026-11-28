@@ -208,12 +208,19 @@
                 gResults.innerHTML = matches.map(([key, val]) => {
                     const parts = key.split('/');
                     const label = parts.length === 3 ? `FA No. ${parts[1]} / ${parts[2]}` : key;
-                    // Encode the search term so Case Records page can auto-search for this exact case
                     const caseUrl = `case_records/index.html?search=${encodeURIComponent(key)}`;
-                    return `<a class="gs-item" href="${caseUrl}">
-                        <div class="gs-case">${label}</div>
-                        <div class="gs-party">${(val.appellant || '').substring(0,40)} vs ${(val.respondent || '').substring(0,30)}</div>
-                    </a>`;
+                    const statusUrl = typeof getCaseStatusUrl === 'function' && parts.length === 3
+                        ? getCaseStatusUrl('FA', parts[1], parts[2])
+                        : 'https://patnahighcourt.gov.in/';
+                    return `<div class="gs-item">
+                        <a class="gs-item-main" href="${caseUrl}">
+                            <div class="gs-case">${label}</div>
+                            <div class="gs-party">${(val.appellant || '').substring(0,40)} vs ${(val.respondent || '').substring(0,30)}</div>
+                        </a>
+                        <a class="gs-status-btn" href="${statusUrl}" target="_blank" rel="noopener noreferrer" title="Direct Patna High Court Case Status in new tab" onclick="event.stopPropagation();">
+                            <i class="fa-solid fa-arrow-up-right-from-square"></i> Case Status
+                        </a>
+                    </div>`;
                 }).join('');
             }
             gResults.style.display = 'block';
@@ -224,6 +231,7 @@
     </script>
     <script src="shared/db.js?v=3"></script>
     <script src="shared/cases_db.js?v=3"></script>
+    <script src="shared/case_urls.js?v=1"></script>
 
     <!-- SYNC RECENT CASES FROM SUPABASE -->
     <script>

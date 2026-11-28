@@ -102,7 +102,14 @@
           <form id="crSyncForm">
             <!-- SECTION 1: HIGH COURT APPEAL -->
             <div class="cr-form-section" style="margin-bottom: 12px;">
-              <div class="cr-section-title"><i class="fa-solid fa-gavel"></i> High Court Case Info</div>
+              <div class="cr-section-title" style="display:flex; justify-content:space-between; align-items:center;">
+                <span><i class="fa-solid fa-gavel"></i> High Court Case Info</span>
+                ${data.case_no && data.case_year ? `
+                  <a href="${typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', data.case_no, data.case_year) : 'https://patnahighcourt.gov.in/'}" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem; color:#60a5fa; text-decoration:none; font-weight:600;" title="Open official Case Status in new tab">
+                    <i class="fa-solid fa-arrow-up-right-from-square"></i> Live Case Status ↗
+                  </a>
+                ` : ''}
+              </div>
               <div class="cr-form-row cols-4">
                 <div class="cr-form-group">
                   <label>Case Type</label>

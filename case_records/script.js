@@ -195,10 +195,16 @@ document.addEventListener('DOMContentLoaded', () => {
       ? filtered 
       : filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-    tableBody.innerHTML = displayRecords.map(r => `
+    tableBody.innerHTML = displayRecords.map(r => {
+      const statusUrl = typeof getCaseStatusUrl === 'function' 
+        ? getCaseStatusUrl(r.case_type, r.case_no, r.case_year) 
+        : 'https://patnahighcourt.gov.in/';
+      return `
       <tr>
         <td>
-          <span class="hc-case-badge">${escapeHtml(r.case_type)} No. ${escapeHtml(r.case_no)} / ${escapeHtml(r.case_year)}</span>
+          <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" class="hc-case-badge" style="text-decoration:none; cursor:pointer;" title="Open official Patna High Court Case Status in new tab">
+            ${escapeHtml(r.case_type)} No. ${escapeHtml(r.case_no)} / ${escapeHtml(r.case_year)} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em; margin-left:3px; opacity:0.85;"></i>
+          </a>
         </td>
         <td>
           <strong>${escapeHtml(r.appellant || '-')}</strong>
@@ -225,13 +231,14 @@ document.addEventListener('DOMContentLoaded', () => {
         </td>
         <td class="no-print">
           <div style="display: flex; gap: 4px;">
+            <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" class="btn-action-icon edit" title="Open Official Patna High Court Case Status in new tab" style="text-decoration:none; display:inline-flex; align-items:center; justify-content:center;"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
             <button type="button" class="btn-action-icon edit" onclick="viewRecordDetails('${r.id}')" title="View Details Sheet"><i class="fa-solid fa-eye"></i></button>
             <button type="button" class="btn-action-icon edit" onclick="editRecord('${r.id}')" title="Edit Case Record"><i class="fa-solid fa-pen-to-square"></i></button>
             <button type="button" class="btn-action-icon delete" onclick="deleteRecord('${r.id}')" title="Delete Case Record"><i class="fa-solid fa-trash-can"></i></button>
           </div>
         </td>
       </tr>
-    `).join('');
+    `;}).join('');
   }
 
   // 3. Save / Update Record
@@ -363,6 +370,14 @@ document.addEventListener('DOMContentLoaded', () => {
           <tr>
             <td style="font-weight: bold; width: 40%;">High Court Appeal:</td>
             <td>${escapeHtml(r.case_type)} No. ${escapeHtml(r.case_no)} of ${escapeHtml(r.case_year)}</td>
+          </tr>
+          <tr>
+            <td style="font-weight: bold;">Patna High Court Status:</td>
+            <td>
+              <a href="${typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl(r.case_type, r.case_no, r.case_year) : 'https://patnahighcourt.gov.in/'}" target="_blank" rel="noopener noreferrer" style="color:#2563eb; font-weight: 600; text-decoration: none;">
+                <i class="fa-solid fa-arrow-up-right-from-square"></i> Open Live Case Status Report (New Tab)
+              </a>
+            </td>
           </tr>
           <tr>
             <td style="font-weight: bold;">Appellant Name:</td>

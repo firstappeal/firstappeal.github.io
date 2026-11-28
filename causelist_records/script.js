@@ -137,9 +137,14 @@ function renderTable() {
                 if (c.case_no && c.case_no.toLowerCase().includes(searchQuery)) {
                     hasCases = true;
                     const da = (c.dealing_assistant || '').trim() || getDaForCase(c.case_no, c.case_year);
+                    const statusUrl = typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', c.case_no, c.case_year) : 'https://patnahighcourt.gov.in/';
                     html += `<tr>
                         <td>${list._normalizedDate || 'N/A'}</td>
-                        <td><strong>${c.case_no}</strong></td>
+                        <td>
+                            <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
+                                ${c.case_no} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:3px;opacity:0.85;"></i>
+                            </a>
+                        </td>
                         <td>${c.judge || 'N/A'}</td>
                         <td>${da || 'N/A'}</td>
                     </tr>`;
@@ -167,9 +172,14 @@ function renderTable() {
             (list.cases || []).forEach(c => {
                 hasCases = true;
                 const da = (c.dealing_assistant || '').trim() || getDaForCase(c.case_no, c.case_year);
+                const statusUrl = typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', c.case_no, c.case_year) : 'https://patnahighcourt.gov.in/';
                 html += `<tr>
                     <td>${list._normalizedDate}</td>
-                    <td><strong>${c.case_no}</strong></td>
+                    <td>
+                        <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
+                            ${c.case_no} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:3px;opacity:0.85;"></i>
+                        </a>
+                    </td>
                     <td>${c.judge || 'N/A'}</td>
                     <td>${da || 'N/A'}</td>
                 </tr>`;

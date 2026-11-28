@@ -304,9 +304,18 @@ function renderTable() {
         }
         if (rowClass) tr.className = rowClass;
 
+        const parts = (record.caseNo || '').replace(/^(FA|MA|SA|CA)\/?/i, '').split('/');
+        const statusUrl = typeof getCaseStatusUrl === 'function' && parts.length >= 2
+            ? getCaseStatusUrl('FA', parts[0], parts[1])
+            : 'https://patnahighcourt.gov.in/';
+
         tr.innerHTML = `
             <td>${formattedDate}</td>
-            <td><strong>${record.caseNo}</strong></td>
+            <td>
+                <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
+                    ${record.caseNo} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:2px;opacity:0.85;"></i>
+                </a>
+            </td>
             <td>${record.appellant || '-'}</td>
             <td>${record.assistant || '-'}</td>
             <td>${record.destination}</td>

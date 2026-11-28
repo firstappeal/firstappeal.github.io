@@ -89,3 +89,4 @@ coverage.xml
 *.db
 *.mdb
 *.accdb
+scripts/*.json

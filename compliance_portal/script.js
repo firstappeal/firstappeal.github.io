@@ -391,11 +391,17 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `<span class="badge badge-cyan" style="font-size:0.7rem;" title="Compliance Category"><i class="fa-solid fa-tag"></i> ${esc(categoryText)}</span>`
         : '';
 
+      const statusUrl = typeof getCaseStatusUrl === 'function'
+        ? getCaseStatusUrl(cType, r.case_no, r.case_year)
+        : 'https://patnahighcourt.gov.in/';
+
       return `
         <tr class="${rowClass}" data-id="${esc(r.id)}">
           <td style="color:var(--text-muted);">${idx + 1}</td>
           <td>
-            <strong>${typeShort} No. ${esc(r.case_no)} / ${esc(r.case_year)}</strong>
+            <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:var(--primary-blue);text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
+              ${typeShort} No. ${esc(r.case_no)} / ${esc(r.case_year)} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:2px;opacity:0.8;"></i>
+            </a>
             <div style="font-size:0.75rem;color:var(--text-muted);">${esc(cType)}</div>
           </td>
           <td>
@@ -421,6 +427,9 @@ document.addEventListener('DOMContentLoaded', () => {
           </td>
           <td class="no-print" style="text-align: center; white-space: nowrap;">
             <div style="display:flex;gap:4px;justify-content:center;">
+              <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open official Patna High Court Case Status in new tab" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
+                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+              </a>
               ${r.status !== 'complied' ? `
                 <button type="button" class="btn btn-sm btn-success mark-complied-btn" title="Mark as Complied" data-id="${esc(r.id)}">
                   <i class="fa-solid fa-check"></i>
@@ -774,11 +783,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const s = calculateStatusInfo(record);
 
-    detailsModalBody.innerHTML = `
+      const statusUrl = typeof getCaseStatusUrl === 'function'
+        ? getCaseStatusUrl(record.case_type, record.case_no, record.case_year)
+        : 'https://patnahighcourt.gov.in/';
+
+      detailsModalBody.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;border-bottom:1px solid var(--border-color);padding-bottom:12px;">
         <div>
-          <h3 style="font-size:1.15rem;font-weight:700;color:var(--text-main);">
+          <h3 style="font-size:1.15rem;font-weight:700;color:var(--text-main);display:flex;align-items:center;gap:8px;">
             ${esc(record.case_type || 'First Appeal')} No. ${esc(record.case_no)} / ${esc(record.case_year)}
+            <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 8px;background:var(--primary-light);color:var(--primary-blue);border-radius:6px;text-decoration:none;font-weight:600;" title="Open official Patna High Court Case Status in new tab">
+              <i class="fa-solid fa-arrow-up-right-from-square"></i> Case Status
+            </a>
           </h3>
           <div style="color:var(--text-muted);font-size:0.85rem;">
             ${esc(record.appellant || '—')} vs ${esc(record.respondent || '—')}

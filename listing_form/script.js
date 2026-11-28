@@ -1595,9 +1595,14 @@ async function searchCaseHistory() {
                     </thead>
                     <tbody>`;
       matches.forEach(m => {
+        const statusUrl = typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', m.exactCaseNo) : 'https://patnahighcourt.gov.in/';
         html += `<tr style="border-bottom: 1px solid #eee;">
                    <td style="padding: 10px; font-weight: bold; color: #1a73e8; white-space: nowrap;">${m.date}</td>
-                   <td style="padding: 10px;">${m.exactCaseNo}</td>
+                   <td style="padding: 10px;">
+                     <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:#1a73e8; font-weight:700; text-decoration:none;" title="Open official Patna High Court Case Status in new tab">
+                       ${m.exactCaseNo} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em; margin-left:3px;"></i>
+                     </a>
+                   </td>
                    <td style="padding: 10px;">${m.heading}</td>
                    <td style="padding: 10px;">${m.judge}</td>
                  </tr>`;
