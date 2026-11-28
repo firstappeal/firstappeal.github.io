@@ -17,21 +17,23 @@
 <body>
     <div class="portal-container">
         <header class="portal-header">
-            <div class="logo-container">
-                <i class="fa-solid fa-scale-balanced fa-3x"></i>
+            <div class="portal-header-left">
+                <div class="logo-container">
+                    <i class="fa-solid fa-scale-balanced"></i>
+                </div>
+                <div class="portal-header-title">
+                    <h1>First Appeal Section <span class="court-badge">Patna High Court</span></h1>
+                    <p>Unified dashboard for court applications, file tracking, and record management</p>
+                </div>
             </div>
-            <h1>First Appeal Section</h1>
-            <p>Unified dashboard for court applications, file tracking, and record management</p>
+            <div class="global-search-wrap">
+                <div class="global-search-box">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" id="globalSearchInput" placeholder="Search any case… e.g. FA 152 or party name" autocomplete="off">
+                    <div id="globalSearchResults" class="gsearch-results" style="display:none;"></div>
+                </div>
+            </div>
         </header>
-
-<!-- GLOBAL CASE SEARCH -->
-<div class="global-search-wrap">
-    <div class="global-search-box">
-        <i class="fa-solid fa-magnifying-glass"></i>
-        <input type="text" id="globalSearchInput" placeholder="Search any case… e.g. FA 152 or party name" autocomplete="off">
-        <div id="globalSearchResults" class="gsearch-results" style="display:none;"></div>
-    </div>
-</div>
 
         <!-- DAILY COMPLIANCE REMINDERS / OVERDUE ALERTS -->
         <section id="complianceReminderSection" class="compliance-reminder-section" style="display:none;">
@@ -42,25 +44,26 @@
                     </div>
                     <div>
                         <h2>Daily Compliance Reminders</h2>
-                        <p class="reminder-subtitle">Time-bound court order compliances requiring urgent attention</p>
+                        <p class="reminder-subtitle">Time-bound court order compliances status</p>
                     </div>
                 </div>
                 <div class="reminder-header-actions">
-                    <a href="compliance_portal/index.html?status=lapsed" id="reminderOverdueBadge" class="reminder-pill-badge badge-danger" style="text-decoration:none;cursor:pointer;" title="Click to view all overdue compliances">0 Overdue</a>
-                    <a href="compliance_portal/index.html?status=pending" id="reminderPendingBadge" class="reminder-pill-badge badge-amber" style="text-decoration:none;cursor:pointer;" title="Click to view all pending compliances">0 Pending</a>
+                    <a href="compliance_portal/index.html?status=pending" id="reminderPendingBadge" class="reminder-pill-badge badge-amber" style="text-decoration:none;cursor:pointer;" title="Click to view all pending compliances">
+                        <i class="fa-solid fa-hourglass-half"></i> <span id="reminderPendingCount">0</span> Pending
+                    </a>
+                    <a href="compliance_portal/index.html?status=lapsed" id="reminderOverdueBadge" class="reminder-pill-badge badge-danger" style="text-decoration:none;cursor:pointer;" title="Click to view all lapsed compliances">
+                        <i class="fa-solid fa-triangle-exclamation"></i> <span id="reminderLapsedCount">0</span> Lapsed
+                    </a>
                     <a href="compliance_portal/index.html" class="reminder-portal-link">
                         Open Compliance Portal <i class="fa-solid fa-arrow-right"></i>
                     </a>
                 </div>
             </div>
-            <div id="complianceReminderList" class="reminder-grid">
-                <!-- Dynamically populated -->
-            </div>
         </section>
 
         <!-- PORTAL APPLICATIONS GRID -->
         <main class="portal-grid">
-            <a href="compliance_portal/index.html" class="portal-card" style="border-top: 3px solid #f59e0b;">
+            <a href="compliance_portal/index.html" class="portal-card" style="border-left: 3px solid #f59e0b;">
                 <div class="card-icon" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">
                     <i class="fa-solid fa-clipboard-check"></i>
                 </div>
@@ -255,28 +258,13 @@
         return isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
       }
 
-      function formatDispDate(dateStr) {
-        if (!dateStr) return '—';
-        const d = parseDateToMidnight(dateStr);
-        if (!d) return dateStr;
-        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-        return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
-      }
-
-      function escHtml(str) {
-        return String(str || '')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
-      }
-
       async function renderComplianceReminders() {
         const sec = document.getElementById('complianceReminderSection');
-        const list = document.getElementById('complianceReminderList');
         const overdueBadge = document.getElementById('reminderOverdueBadge');
         const pendingBadge = document.getElementById('reminderPendingBadge');
-        if (!sec || !list || !window.PortalDB) return;
+        const pendingCountEl = document.getElementById('reminderPendingCount');
+        const lapsedCountEl = document.getElementById('reminderLapsedCount');
+        if (!sec || !window.PortalDB) return;
 
         let records = [];
         try {
@@ -285,135 +273,63 @@
           records = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
         }
 
-        const pending = records.filter(r => r.status !== 'complied');
-        if (pending.length === 0) {
-          sec.style.display = 'none';
-          return;
-        }
-
+        const pending = (records || []).filter(r => r.status !== 'complied');
         const now = new Date();
         const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
         let lapsedCount = 0;
-        const processed = pending.map(r => {
+        pending.forEach(r => {
           const deadline = parseDateToMidnight(r.deadline);
-          let diffDays = 0;
-          let isLapsed = false;
-          let isToday = false;
-          let badgeHtml = '';
-          let itemClass = 'is-upcoming';
-
           if (deadline) {
-            diffDays = Math.round((today - deadline) / (1000 * 60 * 60 * 24));
+            const diffDays = Math.round((today - deadline) / (1000 * 60 * 60 * 24));
             if (diffDays > 0) {
-              isLapsed = true;
               lapsedCount++;
-              itemClass = 'is-lapsed';
-              badgeHtml = `<span class="reminder-pill-badge badge-danger"><i class="fa-solid fa-triangle-exclamation"></i> Lapsed ${diffDays} ${diffDays === 1 ? 'day' : 'days'}</span>`;
-            } else if (diffDays === 0) {
-              isToday = true;
-              itemClass = 'is-today';
-              badgeHtml = `<span class="reminder-pill-badge badge-amber"><i class="fa-solid fa-clock"></i> Due Today</span>`;
-            } else {
-              const left = Math.abs(diffDays);
-              itemClass = 'is-upcoming';
-              badgeHtml = `<span class="reminder-pill-badge" style="background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;"><i class="fa-solid fa-hourglass"></i> Due in ${left} ${left === 1 ? 'day' : 'days'}</span>`;
             }
-          } else {
-            badgeHtml = `<span class="reminder-pill-badge badge-amber"><i class="fa-solid fa-hourglass-start"></i> Pending</span>`;
           }
-
-          return {
-            ...r,
-            diffDays,
-            isLapsed,
-            isToday,
-            badgeHtml,
-            itemClass
-          };
         });
 
-        // Sort: most lapsed first, then due today, then upcoming
-        processed.sort((a, b) => b.diffDays - a.diffDays);
+        const pendingCount = pending.length;
+
+        if (pendingCountEl) {
+          pendingCountEl.textContent = pendingCount;
+        }
+        if (lapsedCountEl) {
+          lapsedCountEl.textContent = lapsedCount;
+        }
 
         if (lapsedCount > 0) {
           sec.classList.add('has-lapsed');
-          overdueBadge.textContent = `${lapsedCount} Overdue (Lapsed)`;
-          overdueBadge.style.display = 'inline-block';
+          if (overdueBadge) {
+            overdueBadge.className = 'reminder-pill-badge badge-danger';
+            overdueBadge.title = `${lapsedCount} overdue (lapsed) compliance${lapsedCount === 1 ? '' : 's'}`;
+          }
         } else {
           sec.classList.remove('has-lapsed');
-          overdueBadge.style.display = 'none';
+          if (overdueBadge) {
+            overdueBadge.className = 'reminder-pill-badge badge-neutral';
+            overdueBadge.title = 'No lapsed compliances';
+          }
         }
-        pendingBadge.textContent = `${pending.length} Pending`;
 
-        list.innerHTML = processed.map(r => {
-          const typeStr = r.case_type || 'First Appeal';
-          const typeShort = typeStr === 'First Appeal' ? 'FA' : (typeStr === 'Misc. Appeal' ? 'MA' : 'SA');
-          const snippet = r.directions ? (r.directions.length > 90 ? r.directions.substring(0, 90) + '…' : r.directions) : 'No directions recorded.';
-
-          return `
-            <div class="reminder-item ${r.itemClass}">
-              <div>
-                <div class="reminder-item-header">
-                  <div class="reminder-case-title">
-                    ${escHtml(typeShort)} No. ${escHtml(r.case_no)} / ${escHtml(r.case_year)}
-                  </div>
-                  <div>${r.badgeHtml}</div>
-                </div>
-
-                <div class="reminder-da-box">
-                  <i class="fa-solid fa-user-tie"></i>
-                  <span>Assigned: <strong>${escHtml(r.dealing_assistant || 'Unassigned')}</strong></span>
-                </div>
-
-                <div class="reminder-directions" title="${escHtml(r.directions || '')}">
-                  ${escHtml(snippet)}
-                </div>
-              </div>
-
-              <div>
-                <div class="reminder-meta-row">
-                  <span>Order: <strong>${formatDispDate(r.order_date)}</strong></span>
-                  <span>Deadline: <strong style="color:${r.isLapsed ? '#dc2626' : 'inherit'};">${formatDispDate(r.deadline)}</strong></span>
-                </div>
-
-                <div class="reminder-actions">
-                  <button type="button" class="btn-comply-sm" onclick="quickMarkComplied('${escHtml(r.id)}')">
-                    <i class="fa-solid fa-check"></i> Mark Complied
-                  </button>
-                  <a href="compliance_portal/index.html?search=${encodeURIComponent(r.case_no || '')}" class="reminder-portal-link" style="padding:4px 10px;font-size:0.8rem;">
-                    Details <i class="fa-solid fa-arrow-right"></i>
-                  </a>
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('');
+        if (pendingCount > 0) {
+          if (pendingBadge) {
+            pendingBadge.className = 'reminder-pill-badge badge-amber';
+            pendingBadge.title = `${pendingCount} pending compliance${pendingCount === 1 ? '' : 's'}`;
+          }
+        } else {
+          if (pendingBadge) {
+            pendingBadge.className = 'reminder-pill-badge badge-neutral';
+            pendingBadge.title = 'No pending compliances';
+          }
+        }
 
         sec.style.display = 'block';
       }
 
-      window.quickMarkComplied = async function(id) {
-        const remarks = prompt("Enter compliance remarks / steps taken (e.g. Notice dispatched, LCR placed, Report filed):", "Complied");
-        if (remarks === null) return; // user cancelled
-
-        const cDate = new Date().toISOString().split('T')[0];
-        try {
-          if (window.PortalDB) {
-            await window.PortalDB.updateCompliance(id, {
-              status: 'complied',
-              compliance_date: cDate,
-              compliance_remarks: remarks || 'Complied'
-            });
-          }
-          alert("Order marked as complied successfully!");
-          renderComplianceReminders();
-        } catch (e) {
-          alert("Error marking compliance: " + e.message);
-        }
-      };
-
       document.addEventListener('DOMContentLoaded', () => {
+        renderComplianceReminders();
+      });
+      window.addEventListener('pageshow', () => {
         renderComplianceReminders();
       });
     </script>
