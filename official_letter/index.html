@@ -76,6 +76,10 @@
           <label for="subject_text">Subject Line</label>
           <input type="text" id="subject_text" placeholder="e.g. Requisition for records…">
         </div>
+        <div class="input-group">
+          <label for="ref_text">Reference (Ref:)</label>
+          <input type="text" id="ref_text" placeholder="e.g. This Court's letter / Your memo No. ... dated ...">
+        </div>
         <div class="grid-2">
           <div class="input-group">
             <label for="salutation">Salutation</label>
@@ -126,6 +130,10 @@
         <div class="toggle-row">
           <label class="toggle-label" for="opt_bold_subject">Bold subject line</label>
           <label class="toggle-switch"><input type="checkbox" id="opt_bold_subject" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <label class="toggle-label" for="opt_ref">Add "Ref:" line</label>
+          <label class="toggle-switch"><input type="checkbox" id="opt_ref"><span class="slider"></span></label>
         </div>
         <div class="toggle-row">
           <label class="toggle-label" for="opt_watermark">Show watermark emblem</label>
@@ -192,9 +200,15 @@
           </div>
 
           <!-- Subject -->
-          <div style="margin-bottom:14pt;font-size:12pt;line-height:1.5;display:flex;align-items:flex-start;position:relative;z-index:1;">
+          <div id="p_subject_row" style="margin-bottom:12pt;font-size:12pt;line-height:1.5;display:flex;align-items:flex-start;position:relative;z-index:1;">
             <span style="white-space:nowrap;margin-right:8px;font-weight:bold;">SUBJECT:</span>
-            <span id="p_subject_text" style="font-weight:bold;">&nbsp;</span>
+            <span id="p_subject_text" style="flex:1;text-align:justify;text-justify:inter-word;font-weight:bold;">&nbsp;</span>
+          </div>
+
+          <!-- Reference (Ref:) -->
+          <div id="p_ref_row" style="display:none;margin-bottom:12pt;font-size:12pt;line-height:1.5;align-items:flex-start;position:relative;z-index:1;">
+            <span style="white-space:nowrap;margin-right:8px;font-weight:bold;">Ref:</span>
+            <span id="p_ref_text" style="flex:1;text-align:justify;text-justify:inter-word;">&nbsp;</span>
           </div>
 
           <!-- Salutation -->

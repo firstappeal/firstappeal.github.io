@@ -23,6 +23,7 @@ const FIELD_MAP = {
   to_title     : 'p_to_title',
   to_address   : 'p_to_address',
   subject_text : 'p_subject_text',
+  ref_text     : 'p_ref_text',
   salutation   : 'p_salutation',
   closing      : 'p_closing',
   signatory    : 'p_signatory',
@@ -39,6 +40,21 @@ function syncFields() {
   const subjEl = document.getElementById('p_subject_text');
   if (subjEl) subjEl.style.fontWeight =
     document.getElementById('opt_bold_subject')?.checked ? 'bold' : 'normal';
+
+  // Reference (Ref:) row toggle & content
+  const refRow = document.getElementById('p_ref_row');
+  const refInp = document.getElementById('ref_text');
+  const refPrev = document.getElementById('p_ref_text');
+  const optRef = document.getElementById('opt_ref');
+  if (refRow && refInp && refPrev) {
+    const val = refInp.value.trim();
+    const shouldShow = (optRef && optRef.checked) || !!val;
+    refRow.style.display = shouldShow ? 'flex' : 'none';
+    refPrev.textContent = val || '\u00A0';
+    if (val && optRef && !optRef.checked) {
+      optRef.checked = true;
+    }
+  }
 
   // Watermark
   const wmEl = document.getElementById('watermarkDiv');
@@ -159,6 +175,47 @@ async function expandSubjectCaseRef() {
     (_, no, yr) => `FA No. ${no}/${yr} (${parties})`
   );
   syncFields(); // refresh preview
+}
+
+let refExpandTimer = null;
+function scheduleRefExpansion() {
+  clearTimeout(refExpandTimer);
+  refExpandTimer = setTimeout(expandRefCaseRef, 900);
+}
+
+async function expandRefCaseRef() {
+  const inp = document.getElementById('ref_text');
+  if (!inp) return;
+  const text = inp.value;
+  FA_RE.lastIndex = 0;
+  const match = FA_RE.exec(text);
+  if (!match) return;
+
+  const caseNo = match[1], caseYear = match[2];
+  const key = `FA/${caseNo}/${caseYear}`;
+  let appellant = '', respondent = '';
+
+  if (typeof CASES_DB !== 'undefined' && CASES_DB[key]) {
+    appellant  = CASES_DB[key].appellant  || '';
+    respondent = CASES_DB[key].respondent || '';
+  }
+  if (!appellant && window.PortalDB && typeof window.PortalDB.getSingleCaseRecord === 'function') {
+    try {
+      const rec = await window.PortalDB.getSingleCaseRecord('First Appeal', caseNo, caseYear);
+      if (rec) { appellant = rec.appellant||''; respondent = rec.respondent||''; }
+    } catch(e) {}
+  }
+  if (!appellant && !respondent) return;
+
+  const parties = appellant && respondent
+    ? `${appellant} Vs ${respondent}` : (appellant || respondent);
+
+  FA_RE.lastIndex = 0;
+  inp.value = text.replace(
+    /\bFA\s+No\.?\s+(\d+)\s*\/\s*(\d{4})(?!\s*\()/g,
+    (_, no, yr) => `FA No. ${no}/${yr} (${parties})`
+  );
+  syncFields();
 }
 
 // Save & restore cursor offset (character index from start of p_body text)
@@ -328,6 +385,8 @@ function collectLetterData() {
     to_title:     document.getElementById('to_title')?.value     || '',
     to_address:   document.getElementById('to_address')?.value   || '',
     subject_text: document.getElementById('subject_text')?.value || '',
+    has_ref:      document.getElementById('opt_ref')?.checked    || false,
+    ref_text:     document.getElementById('ref_text')?.value        || '',
     salutation:   document.getElementById('salutation')?.value   || '',
     closing:      document.getElementById('closing')?.value      || '',
     signatory:    document.getElementById('signatory')?.value    || '',
@@ -494,6 +553,9 @@ function loadLetter(id) {
   document.getElementById('to_title').value     = letter.to_title || '';
   document.getElementById('to_address').value   = letter.to_address || '';
   document.getElementById('subject_text').value = letter.subject_text || '';
+  document.getElementById('ref_text').value     = letter.ref_text || '';
+  const optRef = document.getElementById('opt_ref');
+  if (optRef) optRef.checked = letter.has_ref || !!letter.ref_text;
   document.getElementById('salutation').value   = letter.salutation || '';
   document.getElementById('closing').value      = letter.closing || '';
   document.getElementById('signatory').value    = letter.signatory || '';
@@ -553,6 +615,9 @@ function clearAllFields() {
   document.getElementById('to_title').value     = '';
   document.getElementById('to_address').value   = '';
   document.getElementById('subject_text').value = '';
+  document.getElementById('ref_text').value     = '';
+  const optRef = document.getElementById('opt_ref');
+  if (optRef) optRef.checked = false;
   document.getElementById('salutation').value   = 'Sir/Madam,';
   document.getElementById('closing').value      = 'Yours faithfully,';
   document.getElementById('signatory').value    = 'Assistant Registrar';
@@ -578,6 +643,20 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('subject_text')?.addEventListener('input', () => {
     syncFields();
     scheduleSubjectExpansion();
+  });
+
+  // FA expansion in ref field
+  document.getElementById('ref_text')?.addEventListener('input', () => {
+    syncFields();
+    scheduleRefExpansion();
+  });
+
+  // Toggle switch for opt_ref
+  document.getElementById('opt_ref')?.addEventListener('change', (e) => {
+    if (e.target.checked) {
+      document.getElementById('ref_text')?.focus();
+    }
+    syncFields();
   });
 
   // FA expansion on body input + Tab/Enter key handling

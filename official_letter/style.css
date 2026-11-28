@@ -239,6 +239,22 @@ body {
   /* Do NOT set overflow:hidden — it clips the body text */
 }
 
+/* ── Subject & Reference: Justified layout ──────────────── */
+#p_subject_row,
+#p_ref_row {
+  display: flex;
+  align-items: flex-start;
+  font-family: 'Times New Roman', Times, serif;
+}
+
+#p_subject_text,
+#p_ref_text {
+  flex: 1;
+  text-align: justify;
+  text-justify: inter-word;
+  word-break: break-word;
+}
+
 /* ── Body: directly editable on the A4 page ─────────────── */
 #p_body {
   cursor: text;
@@ -248,6 +264,7 @@ body {
   font-size: 12pt;        /* overridden by font-size selector */
   line-height: 1.75;
   text-align: justify;
+  text-justify: inter-word;
   color: #1a1a1a;
   /* Subtle edit hint — hidden in print */
   border-radius: 3px;
@@ -335,4 +352,13 @@ body {
     border: none !important;
   }
   #p_body:empty::before { display: none; }
+
+  #p_subject_text,
+  #p_ref_text,
+  #p_body,
+  #p_body p,
+  #p_body div {
+    text-align: justify !important;
+    text-justify: inter-word !important;
+  }
 }
