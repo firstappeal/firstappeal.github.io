@@ -112,12 +112,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function calculateStatusInfo(record) {
     if (record.status === 'complied') {
+      const cDateStr = record.compliance_date || record.completed_at;
+      let retentionNote = '';
+      if (cDateStr) {
+        const cDate = parseDateToMidnight(cDateStr);
+        if (cDate) {
+          const today = getTodayMidnight();
+          const daysAgo = Math.max(0, Math.round((today - cDate) / (1000 * 60 * 60 * 24)));
+          const daysLeft = Math.max(0, 15 - daysAgo);
+          retentionNote = ` • Purges in ${daysLeft}d`;
+        }
+      }
       return {
         status: 'complied',
         isLapsed: false,
         daysLapsed: 0,
         daysRemaining: 0,
-        badgeHtml: `<span class="badge badge-success"><i class="fa-solid fa-circle-check"></i> Complied (${formatDisplayDate(record.compliance_date)})</span>`
+        badgeHtml: `<span class="badge badge-success"><i class="fa-solid fa-circle-check"></i> Complied (${formatDisplayDate(record.compliance_date)})${retentionNote ? `<small style="margin-left:4px;opacity:0.85;font-weight:normal;">${retentionNote}</small>` : ''}</span>`
       };
     }
 
@@ -760,6 +771,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const updates = {
       status: 'complied',
       compliance_date: cDate,
+      completed_at: new Date().toISOString(),
       compliance_remarks: cRemarks
     };
 

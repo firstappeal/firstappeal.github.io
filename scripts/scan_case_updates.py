@@ -49,6 +49,7 @@ CASES_DB_PATH = os.path.join(SHARED_DIR, 'cases_db.js')
 SNAPSHOTS_PATH = os.path.join(SCRIPT_DIR, 'case_status_snapshots.json')
 PROGRESS_PATH = os.path.join(SCRIPT_DIR, 'case_updates_progress.json')
 OUTPUT_JS_PATH = os.path.join(SHARED_DIR, 'case_updates_data.js')
+COMPLIANCES_JS_PATH = os.path.join(SHARED_DIR, 'compliances_data.js')
 PDF_DIR = os.path.join(BASE_DIR, 'case_updates', 'orders_pdf')
 os.makedirs(PDF_DIR, exist_ok=True)
 
@@ -140,6 +141,69 @@ if (typeof module !== 'undefined' && module.exports) {{
 """
     with open(OUTPUT_JS_PATH, 'w', encoding='utf-8') as f:
         f.write(js_content)
+
+def prune_completed_compliances(shared_compliances_path=COMPLIANCES_JS_PATH):
+    """
+    15-Day Auto-Pruning Rule:
+    Reads court_portal/shared/compliances_data.js.
+    Removes any compliance record marked 'complied' where the completion date
+    is older than 15 days, keeping the remote dataset fast and lightweight.
+    """
+    if not os.path.exists(shared_compliances_path):
+        return 0
+    try:
+        with open(shared_compliances_path, 'r', encoding='utf-8') as f:
+            content = f.read()
+        m = re.search(r'const COMPLIANCES_DATA = (\[[\s\S]*?\]);', content)
+        if not m:
+            return 0
+        records = json.loads(m.group(1))
+    except Exception as e:
+        print(f"Warning: could not parse compliances_data.js: {e}")
+        return 0
+
+    now = datetime.now()
+    cutoff_days = 15
+    kept = []
+    pruned_count = 0
+
+    for r in records:
+        if r.get('status') == 'complied':
+            c_date_str = r.get('compliance_date') or r.get('completed_at')
+            if c_date_str:
+                try:
+                    c_date = datetime.strptime(c_date_str.split('T')[0], '%Y-%m-%d')
+                    if (now - c_date).total_seconds() > (cutoff_days * 86400):
+                        pruned_count += 1
+                        continue
+                except Exception:
+                    pass
+        kept.append(r)
+
+    if pruned_count > 0:
+        header = """/* ============================================================
+   PATNA HIGH COURT COMPLIANCE MASTER REPOSITORY
+   Remote cloud-backed store for active time-bound court order
+   compliances. Automatically maintained by the daily cloud workflow.
+   Completed orders are pruned 15 days after completion to keep data light.
+   ============================================================ */
+
+const COMPLIANCES_DATA = """
+        footer = """;
+
+if (typeof window !== 'undefined') {
+  window.COMPLIANCES_DATA = COMPLIANCES_DATA;
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { COMPLIANCES_DATA };
+}
+"""
+        with open(shared_compliances_path, 'w', encoding='utf-8') as f:
+            f.write(header + json.dumps(kept, indent=2, ensure_ascii=False) + footer)
+        print(f"[Remote Compliance Maintenance] Pruned {pruned_count} completed order(s) older than 15 days. Remaining active: {len(kept)}")
+    else:
+        print(f"[Remote Compliance Maintenance] Checked {len(records)} compliance record(s). All completed records are within 15-day retention window.")
+    return pruned_count
 
 def parse_date_dmy(raw):
     """Parses date string like '28-Oct-2026', '03-11-2026', '28/10/2026' into YYYY-MM-DD"""
@@ -681,11 +745,18 @@ def main():
     parser.add_argument('--init-snapshots', action='store_true', help="Initialize baseline snapshots without creating duplicate events")
     parser.add_argument('--workers', type=int, default=4, help="Concurrent worker threads (default: 4)")
     parser.add_argument('--all', action='store_true', help="Scan all mapped cases")
+    parser.add_argument('--prune-only', action='store_true', help="Only run compliance 15-day auto-pruning maintenance and exit")
     args = parser.parse_args()
 
     print("============================================================")
     print("Patna High Court Case Status & Order AI Background Monitor")
     print("============================================================")
+
+    # 1. Always run remote compliance 15-day pruning maintenance
+    prune_completed_compliances()
+    if args.prune_only:
+        print("Prune-only mode complete.")
+        return
 
     case_urls = load_case_urls()
     cases_db = load_cases_db()
@@ -784,6 +855,7 @@ def main():
     # Final save
     save_snapshots(snapshots)
     save_updates(existing_updates)
+    prune_completed_compliances()
     print(f"\nDone! Baseline snapshots saved ({len(snapshots)} cases). Added {total_new} new case update(s). Total updates in store: {len(existing_updates)}")
 
 if __name__ == "__main__":

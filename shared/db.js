@@ -419,15 +419,40 @@
         local = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
       } catch (e) { local = []; }
 
-      if (remote.length > 0) {
-        const map = new Map();
-        local.forEach(item => map.set(String(item.id), item));
-        remote.forEach(item => map.set(String(item.id), item));
-        const merged = Array.from(map.values()).sort((a,b) => new Date(b.created_at || b.order_date || 0) - new Date(a.created_at || a.order_date || 0));
-        try { localStorage.setItem('phc_compliance_records', JSON.stringify(merged)); } catch(err){}
-        return merged;
+      // Remote cloud baseline from COMPLIANCES_DATA
+      let staticCompliances = [];
+      if (typeof COMPLIANCES_DATA !== 'undefined' && Array.isArray(COMPLIANCES_DATA)) {
+        staticCompliances = COMPLIANCES_DATA;
       }
-      return local;
+
+      const map = new Map();
+      staticCompliances.forEach(item => map.set(String(item.id), item));
+      local.forEach(item => map.set(String(item.id), item));
+      remote.forEach(item => map.set(String(item.id), item));
+
+      const merged = Array.from(map.values()).sort((a,b) => new Date(b.created_at || b.order_date || 0) - new Date(a.created_at || a.order_date || 0));
+
+      // 15-DAY COMPLETED PRUNING RULE:
+      // Remove any compliance marked 'complied' more than 15 days ago so data remains permanently light
+      const now = new Date();
+      const lightRecords = merged.filter(r => {
+        if (r.status === 'complied') {
+          const compDateStr = r.compliance_date || r.completed_at;
+          if (compDateStr) {
+            const compDate = new Date(compDateStr);
+            if (!isNaN(compDate.getTime())) {
+              const diffDays = (now - compDate) / (1000 * 60 * 60 * 24);
+              if (diffDays > 15) {
+                return false; // Pruned after 15 days
+              }
+            }
+          }
+        }
+        return true;
+      });
+
+      try { localStorage.setItem('phc_compliance_records', JSON.stringify(lightRecords)); } catch(err){}
+      return lightRecords;
     },
 
     async insertCompliance(body) {
@@ -468,7 +493,12 @@
         const local = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
         const idx = local.findIndex(r => String(r.id) === String(id));
         if (idx !== -1) {
-          local[idx] = { ...local[idx], ...updates, updated_at: new Date().toISOString() };
+          const finalUpdates = { ...updates };
+          if (finalUpdates.status === 'complied') {
+            finalUpdates.compliance_date = finalUpdates.compliance_date || new Date().toISOString().split('T')[0];
+            finalUpdates.completed_at = finalUpdates.completed_at || new Date().toISOString();
+          }
+          local[idx] = { ...local[idx], ...finalUpdates, updated_at: new Date().toISOString() };
           updatedRecord = local[idx];
           localStorage.setItem('phc_compliance_records', JSON.stringify(local));
         }

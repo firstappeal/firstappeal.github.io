@@ -92,4 +92,3 @@ coverage.xml
 scripts/*.json
 !scripts/case_status_snapshots.json
 !scripts/case_updates_progress.json
-!scripts/case_urls_progress.json

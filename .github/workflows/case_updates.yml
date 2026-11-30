@@ -9,6 +9,8 @@ on:
 jobs:
   monitor-case-updates:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Repository
@@ -23,20 +25,20 @@ jobs:
         run: |
           pip install --quiet requests beautifulsoup4 PyMuPDF urllib3 google-generativeai
 
-      - name: Run Case Status Monitor & Gemini Order AI
+      - name: Run Case Status Monitor, Gemini Order AI & Prune Compliances
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u court_portal/scripts/scan_case_updates.py --limit 30
+          python -u scripts/scan_case_updates.py --limit 30
 
-      - name: Commit & Push Case Updates
+      - name: Commit & Push Case Updates & Pruned Compliances
         run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action [Case Updates]"
-          git add court_portal/shared/case_updates_data.js court_portal/scripts/case_status_snapshots.json court_portal/scripts/case_updates_progress.json court_portal/case_updates/orders_pdf/ || true
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add shared/case_updates_data.js shared/compliances_data.js scripts/case_status_snapshots.json scripts/case_updates_progress.json case_updates/orders_pdf/ || true
           if git diff --staged --quiet; then
-            echo "No changes in case updates to commit."
+            echo "No changes in case updates or compliances to commit."
           else
-            git commit -m "Auto-update: Daily case status, orders and AO filings [skip ci]"
-            git push
+            git commit -m "Auto-update: Daily case status, orders and compliances [skip ci]"
+            git push origin main
           fi

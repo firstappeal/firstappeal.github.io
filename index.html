@@ -263,10 +263,11 @@
         gInput.addEventListener('input', () => renderGlobalResults(gInput.value));
         document.addEventListener('click', (e) => { if (!gInput.contains(e.target)) gResults.style.display = 'none'; });
     </script>
-    <script src="shared/db.js?v=4"></script>
-    <script src="shared/cases_db.js?v=3"></script>
-    <script src="shared/case_urls.js?v=2"></script>
+    <script src="shared/compliances_data.js?v=1"></script>
     <script src="shared/case_updates_data.js?v=1"></script>
+    <script src="shared/cases_db.js?v=4"></script>
+    <script src="shared/case_urls.js?v=2"></script>
+    <script src="shared/db.js?v=5"></script>
 
     <!-- SYNC RECENT CASES FROM SUPABASE -->
     <script>
