@@ -2,8 +2,8 @@ name: Daily Case Status & Order AI Monitor
 
 on:
   schedule:
-    # Runs at 14:00 UTC (7:30 PM IST) every day
-    - cron: '0 14 * * *'
+    # Runs at 08:00 IST (02:30 UTC) and 22:00 IST (16:30 UTC) every day
+    - cron: '30 2,16 * * *'
   workflow_dispatch: # Allows manual triggering from GitHub Actions UI
 
 jobs:

@@ -679,6 +679,8 @@ def main():
     parser.add_argument('--test-sample', type=str, help="Path to offline HTML sample file for verification")
     parser.add_argument('--api-key', type=str, help="Google Gemini API key")
     parser.add_argument('--init-snapshots', action='store_true', help="Initialize baseline snapshots without creating duplicate events")
+    parser.add_argument('--workers', type=int, default=4, help="Concurrent worker threads (default: 4)")
+    parser.add_argument('--all', action='store_true', help="Scan all mapped cases")
     args = parser.parse_args()
 
     print("============================================================")
@@ -715,6 +717,8 @@ def main():
         else:
             print(f"Error: {args.single_case} not found in shared/case_urls.js")
             sys.exit(1)
+    elif args.all:
+        cases_to_scan = list(case_urls.items())
     else:
         # Prioritize cases that haven't been scanned recently
         sorted_keys = sorted(
@@ -724,33 +728,64 @@ def main():
         for k in sorted_keys[:args.limit]:
             cases_to_scan.append((k, case_urls[k]))
 
-    print(f"Selected {len(cases_to_scan)} cases to scan.")
+    print(f"Selected {len(cases_to_scan)} cases to scan (Workers: {args.workers}, Baseline Init: {args.init_snapshots}).")
 
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import threading
+
+    lock = threading.Lock()
     total_new = 0
-    for i, (ckey, curl) in enumerate(cases_to_scan, 1):
-        print(f"[{i}/{len(cases_to_scan)}] Scanning {ckey}...")
-        try:
-            is_initial = (ckey not in snapshots)
-            updates = scan_case(session, ckey, curl, cases_db, snapshots, args.api_key)
-            
-            if args.init_snapshots and is_initial:
-                print(f"  Initialized baseline snapshot for {ckey} ({len(updates)} items indexed).")
-            else:
-                for upd in updates:
-                    if upd["id"] not in updates_map:
-                        updates_map[upd["id"]] = upd
-                        existing_updates.insert(0, upd)
-                        total_new += 1
-                        print(f"  + NEW: {upd['title']}")
-            
-            time.sleep(1.0) # Politeness delay
-        except Exception as e:
-            print(f"  Error scanning {ckey}: {e}")
+    completed_count = 0
 
-    # Save state
+    def process_case(ckey, curl):
+        s = requests.Session()
+        s.headers.update(HEADERS)
+        try:
+            with lock:
+                is_initial = (ckey not in snapshots)
+                # Pass a copy of the case snapshot
+                snap_copy = dict(snapshots.get(ckey, {}))
+            
+            # Run scan
+            updates = scan_case(s, ckey, curl, cases_db, snapshots, args.api_key)
+            return ckey, updates, is_initial, None
+        except Exception as exc:
+            return ckey, [], False, exc
+
+    with ThreadPoolExecutor(max_workers=args.workers) as executor:
+        futures = {executor.submit(process_case, ckey, curl): ckey for (ckey, curl) in cases_to_scan}
+        for future in as_completed(futures):
+            completed_count += 1
+            ckey, updates, is_initial, err = future.result()
+            
+            if err:
+                print(f"[{completed_count}/{len(cases_to_scan)}] Error scanning {ckey}: {err}")
+                continue
+
+            with lock:
+                if args.init_snapshots and is_initial:
+                    print(f"[{completed_count}/{len(cases_to_scan)}] Baseline snapshot initialized for {ckey} ({len(snapshots.get(ckey,{}).get('orders',[]))} orders, {len(snapshots.get(ckey,{}).get('documents',[]))} docs).")
+                else:
+                    new_for_case = 0
+                    for upd in updates:
+                        if upd["id"] not in updates_map:
+                            updates_map[upd["id"]] = upd
+                            existing_updates.insert(0, upd)
+                            total_new += 1
+                            new_for_case += 1
+                            print(f"  + NEW: {upd['title']}")
+                    print(f"[{completed_count}/{len(cases_to_scan)}] Scanned {ckey} ({new_for_case} new updates).")
+
+                # Periodically save snapshots every 20 cases
+                if completed_count % 20 == 0:
+                    save_snapshots(snapshots)
+                    save_updates(existing_updates)
+
+    # Final save
     save_snapshots(snapshots)
     save_updates(existing_updates)
-    print(f"\nDone! Added {total_new} new case update(s). Total updates in store: {len(existing_updates)}")
+    print(f"\nDone! Baseline snapshots saved ({len(snapshots)} cases). Added {total_new} new case update(s). Total updates in store: {len(existing_updates)}")
 
 if __name__ == "__main__":
     main()
+
