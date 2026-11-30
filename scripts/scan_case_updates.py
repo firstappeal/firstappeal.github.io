@@ -50,6 +50,7 @@ SNAPSHOTS_PATH = os.path.join(SCRIPT_DIR, 'case_status_snapshots.json')
 PROGRESS_PATH = os.path.join(SCRIPT_DIR, 'case_updates_progress.json')
 OUTPUT_JS_PATH = os.path.join(SHARED_DIR, 'case_updates_data.js')
 COMPLIANCES_JS_PATH = os.path.join(SHARED_DIR, 'compliances_data.js')
+ASSISTANTS_DB_PATH = os.path.join(BASE_DIR, 'file_tracking', 'assistants_db.js')
 PDF_DIR = os.path.join(BASE_DIR, 'case_updates', 'orders_pdf')
 os.makedirs(PDF_DIR, exist_ok=True)
 
@@ -86,6 +87,20 @@ def load_cases_db():
         return json.loads(m.group(1))
     except Exception:
         return {}
+
+def load_assistants_db():
+    if not os.path.exists(ASSISTANTS_DB_PATH):
+        return {}
+    with open(ASSISTANTS_DB_PATH, 'r', encoding='utf-8') as f:
+        content = f.read()
+    m = re.search(r'const ASSISTANTS_DB\s*=\s*({[\s\S]*?});', content)
+    if not m:
+        return {}
+    try:
+        return json.loads(m.group(1))
+    except Exception:
+        entries = re.findall(r'"([^"]+)":\s*"([^"]+)"', m.group(1))
+        return dict(entries)
 
 def load_snapshots():
     if os.path.exists(SNAPSHOTS_PATH):
@@ -521,7 +536,7 @@ Output JSON format ONLY:
         print(f"  [Gemini API Error]: {e}. Falling back to rule-based parser.")
         return rule_based_order_analyzer(text, order_date_str)
 
-def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, sample_html=None):
+def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, sample_html=None, assistants_db=None):
     """
     Scans a single case for changes against stored snapshot.
     Returns: list of new update events.
@@ -536,6 +551,10 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
         case_type = "First Appeal" if case_code == "FA" else ("Misc. Appeal" if case_code == "MA" else "Second Appeal")
         case_no = m.group(2)
         case_year = m.group(3)
+
+    da_name = ""
+    if assistants_db:
+        da_name = assistants_db.get(f"{case_no}/{case_year}", "") or assistants_db.get(case_no, "")
 
     db_entry = cases_db.get(case_key, {})
     appellant = db_entry.get('appellant', '')
@@ -590,6 +609,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "case_no": case_no,
                 "case_year": case_year,
                 "case_key": case_key,
+                "dealing_assistant": da_name,
                 "appellant": appellant,
                 "respondent": respondent,
                 "update_type": "document",
@@ -621,6 +641,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "case_no": case_no,
                 "case_year": case_year,
                 "case_key": case_key,
+                "dealing_assistant": da_name,
                 "appellant": appellant,
                 "respondent": respondent,
                 "update_type": "ao_filing",
@@ -667,6 +688,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "case_no": case_no,
                 "case_year": case_year,
                 "case_key": case_key,
+                "dealing_assistant": da_name,
                 "appellant": appellant or ord_item.get('petitioner', ''),
                 "respondent": respondent or ord_item.get('respondent', ''),
                 "update_type": "order",
@@ -706,6 +728,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "case_no": case_no,
                 "case_year": case_year,
                 "case_key": case_key,
+                "dealing_assistant": da_name,
                 "appellant": appellant,
                 "respondent": respondent,
                 "update_type": "judgment",
@@ -760,6 +783,7 @@ def main():
 
     case_urls = load_case_urls()
     cases_db = load_cases_db()
+    assistants_db = load_assistants_db()
     snapshots = load_snapshots()
     existing_updates = load_existing_updates()
     updates_map = {u["id"]: u for u in existing_updates}
@@ -771,10 +795,10 @@ def main():
         sample_path = args.test_sample
         print(f"Running in offline TEST mode using sample: {sample_path}")
         target_case = args.single_case or "FA/227/1966"
-        sample_updates = scan_case(session, target_case, "https://patnahighcourt.gov.in/", cases_db, snapshots, args.api_key, sample_html=sample_path)
+        sample_updates = scan_case(session, target_case, "https://patnahighcourt.gov.in/", cases_db, snapshots, args.api_key, sample_html=sample_path, assistants_db=assistants_db)
         print(f"Test run completed. Detected {len(sample_updates)} potential updates.")
         for u in sample_updates:
-            print(f"  [{u['update_type'].upper()}] {u['title']}")
+            print(f"  [{u['update_type'].upper()}] {u['title']} (DA: {u.get('dealing_assistant')})")
             if u.get('has_directions'):
                 print(f"     Direction: {u.get('directions')}")
                 print(f"     Deadline:  {u.get('deadline_date')}")
@@ -818,7 +842,7 @@ def main():
                 snap_copy = dict(snapshots.get(ckey, {}))
             
             # Run scan
-            updates = scan_case(s, ckey, curl, cases_db, snapshots, args.api_key)
+            updates = scan_case(s, ckey, curl, cases_db, snapshots, args.api_key, assistants_db=assistants_db)
             return ckey, updates, is_initial, None
         except Exception as exc:
             return ckey, [], False, exc

@@ -28,6 +28,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const assentUpdateId = document.getElementById('assentUpdateId');
   const assentCaseType = document.getElementById('assentCaseType');
   const assentCaseBadge = document.getElementById('assentCaseBadge');
+  const assentAssistantBadge = document.getElementById('assentAssistantBadge');
   const assentOrderPill = document.getElementById('assentOrderPill');
   const assentPartiesLine = document.getElementById('assentPartiesLine');
   const assentCaseNo = document.getElementById('assentCaseNo');
@@ -40,6 +41,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   const assentPriority = document.getElementById('assentPriority');
   const assentNature = document.getElementById('assentNature');
   const assentDirections = document.getElementById('assentDirections');
+
+  // Assistant Filter
+  const assistantFilter = document.getElementById('assistantFilter');
 
   // PDF Viewer Modal Elements
   const pdfViewerModal = document.getElementById('pdfViewerModal');
@@ -68,6 +72,56 @@ document.addEventListener('DOMContentLoaded', async () => {
   let currentFilter = 'all';
   let currentSearch = '';
 
+  // Merge custom assistants into ASSISTANTS_DB
+  try {
+    const stored = localStorage.getItem("patna_custom_assistants_v1");
+    if (stored) {
+      const customAssistants = JSON.parse(stored);
+      if (typeof ASSISTANTS_DB !== "undefined") {
+        for (const [caseNo, name] of Object.entries(customAssistants)) {
+          if (name === null || name === "") {
+            delete ASSISTANTS_DB[caseNo];
+          } else {
+            ASSISTANTS_DB[caseNo] = name;
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.error("Error loading custom assistants", e);
+  }
+
+  // Populate Assistant Dropdown
+  const BASE_ASSISTANTS = [
+    'Amit Kumar', 'Anjali Kumari', 'Archana Kumari', 'Dhananjay Kumar Singh',
+    'Kamlesh Kumar', 'Manoranjan Priya', 'Neha Dhari Singh', 'Ravi Singh',
+    'Ronit Raj', 'Shraysi Swaraj', 'Shreya Suman', 'Shristi',
+    'Shubham Kumar', 'Shweta Annapurna', 'Tripti Raj', 'Vivek Kumar'
+  ];
+
+  function getAssistantsList() {
+    const names = new Set(BASE_ASSISTANTS);
+    if (typeof ASSISTANTS_DB !== 'undefined') {
+      Object.values(ASSISTANTS_DB).forEach(n => {
+        if (n && typeof n === 'string' && !n.includes('/')) names.add(n.trim());
+      });
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }
+
+  if (assistantFilter) {
+    getAssistantsList().forEach(a => {
+      const opt = document.createElement('option');
+      opt.value = a;
+      opt.textContent = a;
+      assistantFilter.appendChild(opt);
+    });
+
+    assistantFilter.addEventListener('change', () => {
+      renderUpdatesList();
+    });
+  }
+
   // ── Helpers ────────────────────────────────────────────────
   function showToast(msg, type = 'success') {
     const container = document.getElementById('toastContainer');
@@ -83,19 +137,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     }, 4500);
   }
 
-  function resolveAssistant(caseNo) {
+  function normalizeCaseKey(caseNo, caseYear) {
     if (!caseNo) return '';
+    let c = String(caseNo).replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+    if (c.includes('/')) {
+      const parts = c.split('/');
+      return parts.length === 3 ? `${parts[1]}/${parts[2]}` : c;
+    }
+    return caseYear ? `${c}/${caseYear}` : c;
+  }
+
+  function resolveAssistant(caseNo, caseYear) {
+    if (!caseNo) return '';
+    const key = normalizeCaseKey(caseNo, caseYear);
+    const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+
     try {
-      if (typeof ASSISTANTS_DB !== 'undefined' && ASSISTANTS_DB[String(caseNo)]) {
-        return ASSISTANTS_DB[String(caseNo)];
-      }
       const customStored = localStorage.getItem('patna_custom_assistants_v1');
       if (customStored) {
         const parsed = JSON.parse(customStored);
-        if (parsed[String(caseNo)]) return parsed[String(caseNo)];
+        if (parsed[key]) return parsed[key];
+        if (parsed[cleanNo]) return parsed[cleanNo];
+      }
+      if (typeof ASSISTANTS_DB !== 'undefined') {
+        if (ASSISTANTS_DB[key]) return ASSISTANTS_DB[key];
+        if (ASSISTANTS_DB[cleanNo]) return ASSISTANTS_DB[cleanNo];
+        if (ASSISTANTS_DB[`FA/${key}`]) return ASSISTANTS_DB[`FA/${key}`];
       }
     } catch(e) {}
-    return 'General Dealing Section';
+    return '';
   }
 
   function formatRelativeDate(isoStr) {
@@ -206,6 +276,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (currentFilter === 'ao_filings' && u.update_type !== 'ao_filing') return false;
       if (currentFilter === 'registered' && u.status !== 'registered_in_compliance') return false;
 
+      // Assistant filter
+      const daFilter = (assistantFilter?.value || '').trim();
+      const da = (u.dealing_assistant || resolveAssistant(u.case_no, u.case_year) || '').trim();
+      if (daFilter && da !== daFilter) return false;
+
       // Text search
       if (currentSearch) {
         const q = currentSearch.toLowerCase();
@@ -213,6 +288,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           u.case_key || '',
           u.case_no || '',
           u.case_year || '',
+          da,
           u.appellant || '',
           u.respondent || '',
           u.title || '',
@@ -377,10 +453,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       </a>
     `;
 
+    const daName = upd.dealing_assistant || resolveAssistant(upd.case_no, upd.case_year);
+    const assistantBadgeHtml = daName ? `
+      <span class="assistant-pill" title="Dealing Assistant: ${daName}">
+        <i class="fa-solid fa-user-tie"></i> ${daName}
+      </span>
+    ` : `
+      <span class="assistant-pill unassigned" title="Dealing Assistant Not Assigned">
+        <i class="fa-solid fa-user-slash"></i> Unassigned
+      </span>
+    `;
+
     card.innerHTML = `
       <div class="card-top-bar">
         <div class="case-badge-wrap">
           <span class="case-badge">${upd.case_key || (upd.case_code + '/' + upd.case_no + '/' + upd.case_year)}</span>
+          ${assistantBadgeHtml}
           <span class="${tagClass}">${tagText}</span>
         </div>
         <div class="time-and-status">
@@ -434,9 +522,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     assentCaseYear.value = upd.case_year || '';
 
     // Auto-resolve Dealing Assistant
-    const resolvedAssistant = resolveAssistant(upd.case_no);
-    assentAssistant.value = resolvedAssistant;
-    assentAssistantHint.textContent = `Auto-resolved dealing assistant for Case No. ${upd.case_no}`;
+    const resolvedAssistant = upd.dealing_assistant || resolveAssistant(upd.case_no, upd.case_year);
+    assentAssistant.value = resolvedAssistant || 'General Dealing Section';
+    if (assentAssistantBadge) {
+      assentAssistantBadge.innerHTML = `<i class="fa-solid fa-user-tie"></i> ${resolvedAssistant || 'Unassigned'}`;
+    }
+    assentAssistantHint.textContent = resolvedAssistant ? `Auto-resolved dealing assistant for Case No. ${upd.case_no}/${upd.case_year}` : 'Not assigned in register. Please specify.';
 
     // Dates & Directions
     assentOrderDate.value = upd.order_date || new Date().toISOString().split('T')[0];
