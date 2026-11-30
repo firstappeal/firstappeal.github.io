@@ -540,6 +540,105 @@
       return sbDelete('official_letters', { id });
     },
 
+    // ── CASE UPDATES ─────────────────────────────────────────
+    async getCaseUpdates() {
+      let remote = [];
+      try {
+        const rows = await sbGet('case_updates', 'limit=1000');
+        remote = rows.map(r => ({ ...(r.data_json || r), id: r.id, created_at: r.created_at }));
+      } catch (e) {
+        // offline or table does not exist
+      }
+      let local = [];
+      try {
+        local = JSON.parse(localStorage.getItem('phc_case_updates_records') || '[]');
+      } catch (e) { local = []; }
+
+      // Merge static updates from CASE_UPDATES_DATA if present
+      let staticUpdates = [];
+      if (typeof CASE_UPDATES_DATA !== 'undefined' && Array.isArray(CASE_UPDATES_DATA)) {
+        staticUpdates = CASE_UPDATES_DATA;
+      }
+
+      const map = new Map();
+      staticUpdates.forEach(item => map.set(String(item.id), item));
+      local.forEach(item => map.set(String(item.id), item));
+      remote.forEach(item => map.set(String(item.id), item));
+
+      const merged = Array.from(map.values()).sort((a,b) => {
+        const da = new Date(b.detected_at || b.date_detected || b.created_at || 0);
+        const db = new Date(a.detected_at || a.date_detected || a.created_at || 0);
+        return da - db;
+      });
+
+      try {
+        localStorage.setItem('phc_case_updates_records', JSON.stringify(merged));
+      } catch(e) {}
+      return merged;
+    },
+
+    async insertCaseUpdate(body) {
+      const id = body.id || ('upd_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5));
+      const record = {
+        ...body,
+        id: id,
+        created_at: body.created_at || new Date().toISOString(),
+        status: body.status || 'new'
+      };
+      try {
+        const local = JSON.parse(localStorage.getItem('phc_case_updates_records') || '[]');
+        local.unshift(record);
+        localStorage.setItem('phc_case_updates_records', JSON.stringify(local));
+      } catch(e) { console.warn('Local storage case update insert error:', e); }
+
+      try {
+        await sbInsert('case_updates', {
+          id: record.id,
+          case_type: record.case_type || 'First Appeal',
+          case_no: record.case_no || '',
+          case_year: record.case_year || '',
+          update_type: record.update_type || '',
+          title: record.title || '',
+          details: record.details || '',
+          status: record.status || 'new',
+          data_json: record
+        });
+      } catch(e) {}
+      return record;
+    },
+
+    async updateCaseUpdateStatus(id, newStatus, complianceId = null) {
+      let updated = null;
+      try {
+        const local = JSON.parse(localStorage.getItem('phc_case_updates_records') || '[]');
+        const idx = local.findIndex(r => String(r.id) === String(id));
+        if (idx !== -1) {
+          local[idx] = {
+            ...local[idx],
+            status: newStatus,
+            compliance_id: complianceId || local[idx].compliance_id || null,
+            updated_at: new Date().toISOString()
+          };
+          updated = local[idx];
+          localStorage.setItem('phc_case_updates_records', JSON.stringify(local));
+        }
+      } catch(e) { console.warn('Local storage case update patch error:', e); }
+
+      try {
+        await sbUpdate('case_updates', { id }, {
+          status: newStatus,
+          data_json: updated || { status: newStatus, compliance_id: complianceId }
+        });
+      } catch(e) {}
+      return updated;
+    },
+
+    async registerComplianceFromUpdate(updateId, compliancePayload) {
+      const compRecord = await this.insertCompliance(compliancePayload);
+      await this.updateCaseUpdateStatus(updateId, 'registered_in_compliance', compRecord.id);
+      return compRecord;
+    },
+
     syncLocalCases: mergeLocalCases,
     recordCaseLocally(caseType, caseNo, caseYear, appellant, respondent) {
       syncToLocalCasesCache({

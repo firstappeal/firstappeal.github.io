@@ -1,0 +1,1285 @@
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+<head><title>
+	Case Status
+</title><meta content="Patna High Court" name="Description" /><meta name="author" content="Amit Kumar 1" /><meta content="judiciary,legal, India, Patna, laws, legal system, national, india, asia, cause list, judgement" name="Keywords" /><meta content="Copyright of the content belongs to the High Court of the Judicature at Patna. Copyright of the code belongs Patna High Court. 2013, All the rights reserved." name="Copyrights" />
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../libs/jquery-3.7.1/jquery-3.7.1.min.js' type="text/javascript"></script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../libs/jquery-ui-1.14.1.custom/jquery-ui.min.js' type="text/javascript"></script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../libs/datatable/jquery.dataTables.min.js' type="text/javascript"></script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../libs/datatable/date-dd-MMM-yyyy.js' type="text/javascript"></script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../Scripts/ddlevelsmenu.js' type="text/javascript"></script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../Scripts/autocomplete.min.js' type="text/javascript"></script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../Scripts/ThemeSwitcher.js' type="text/javascript"></script>
+
+    <link href="../libs/jquery-ui-1.14.1.custom/jquery-ui.css" rel="stylesheet" type="text/css" /><link href="../libs/font-awesome/css/font-awesome.css" rel="stylesheet" type="text/css" /><link href="../libs/datatable/jquery.dataTables.min.css" rel="stylesheet" type="text/css" /><link href="../Styles/menu.css" rel="stylesheet" type="text/css" /><link href="../Styles/TableCSSCode.css" rel="stylesheet" type="text/css" /><link href="../styles/tables.css" rel="stylesheet" type="text/css" /><link href="../Styles/Site.css?d=1" rel="stylesheet" type="text/css" /><link href="../Styles/paging.css" rel="stylesheet" type="text/css" /><link href="../Styles/Common.css" rel="stylesheet" type="text/css" /><link href="../Styles/upgraded/phc.css?1" rel="stylesheet" /><link href="../Styles/upgraded/accessibility.css" rel="stylesheet" />
+
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../libs/flatpickr/flatpickr.min.js' type="text/javascript"></script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src='../libs/flatpickr/PopCalendarCSP_DRP.js' type="text/javascript"></script>
+    <link href="../libs/flatpickr/flatpickr.min.css" rel="stylesheet" /><link href="../libs/flatpickr/light.css" rel="stylesheet" />
+    <link href='/styles/casestatus.css?1' rel="stylesheet" type="text/css" />
+
+
+
+
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" type="text/javascript">
+
+        function PlaySound(id) {
+
+            document.getElementById(id).play();
+
+        }
+
+        document.addEventListener("DOMContentLoaded", function () {
+            document.querySelectorAll(".audio")
+                .forEach(function (el) {
+                    el.addEventListener("click", function (e) {
+                        e.preventDefault();
+                        PlaySound('ctl00_MainContent_captchaaudio');
+                    });
+                });
+        });
+    </script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" type="text/javascript">
+        document.addEventListener("DOMContentLoaded", function () {
+
+            document.querySelectorAll(".rbl-bootstrap input[type='radio']")
+                .forEach(rb => {
+                    rb.addEventListener("change", function () {
+
+
+                        const uniqueName = rb.name;   // ASP.NET gives same name to the group
+
+                        __doPostBack(uniqueName, "");
+                    });
+                });
+            document.querySelectorAll(".img-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    __doPostBack(btn.dataset.event, "");
+                });
+            });
+
+            document.querySelectorAll(".form-select-autopostback").forEach(ddl => {
+                ddl.addEventListener("change", function () {
+                    const uniqueName = ddl.name;   // ASP.NET unique ID/name
+                    __doPostBack(uniqueName, "");
+                });
+            });
+
+        });
+        document.addEventListener("DOMContentLoaded", () => {
+            document.querySelectorAll("input, textarea").forEach(el => {
+                el.setAttribute("autocomplete", "off");
+                el.setAttribute("autocorrect", "off");
+                el.setAttribute("spellcheck", "false");
+            });
+        });
+
+
+
+        document.addEventListener("DOMContentLoaded", function () {
+
+            document.querySelectorAll(".csp-tabs .tab-nav li").forEach(function (tab) {
+
+                tab.addEventListener("click", function () {
+
+                    const parent = tab.closest(".csp-tabs");
+                    const targetId = tab.getAttribute("data-tab");
+
+                    /* Remove active from all tabs */
+                    parent.querySelectorAll(".tab-nav li").forEach(li =>
+                        li.classList.remove("active")
+                    );
+
+                    /* Remove active from all panes */
+                    parent.querySelectorAll(".tab-pane").forEach(pane =>
+                        pane.classList.remove("active")
+                    );
+
+                    /* Activate clicked tab */
+                    tab.classList.add("active");
+
+                    /* Activate target pane */
+                    parent.querySelector("#" + targetId).classList.add("active");
+                });
+            });
+
+        });
+
+    </script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" type="text/javascript">
+
+
+        document.addEventListener('DOMContentLoaded', function () {
+            var inputs = document.querySelectorAll('input.numeric');
+
+            for (var i = 0; i < inputs.length; i++) {
+                (function (tb) {
+
+                    tb.addEventListener('keypress', function (e) {
+                        if (e.key < '0' || e.key > '9') {
+                            e.preventDefault();
+                        }
+                    });
+
+                    tb.addEventListener('blur', function () {
+                        var v = tb.value.replace(/\D/g, '');
+                        if (v.length === 0) {
+                            tb.value = '';
+                            return;
+                        }
+                        tb.value = v;
+                    });
+
+                })(inputs[i]);
+            }
+        });
+
+        document.addEventListener("DOMContentLoaded", function () {
+
+            var btn = document.getElementById("ctl00_btnFontLarge");
+
+            document.addEventListener("keydown", function (e) {
+                if (e.key === "Enter" && document.activeElement !== btn) {
+                    e.preventDefault();
+                }
+            });
+            var btn = document.getElementById("ctl00_btnFontNormal");
+
+            document.addEventListener("keydown", function (e) {
+                if (e.key === "Enter" && document.activeElement !== btn) {
+                    e.preventDefault();
+                }
+            });
+        });
+
+        document.addEventListener("DOMContentLoaded", function () {
+
+            var txt = document.getElementById("ctl00_txtSearch");
+            var btn = document.getElementById("ctl00_btnSearch");
+
+            if (txt && btn) {
+                txt.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") {
+                        e.preventDefault();
+                        btn.click();
+                    }
+                });
+            }
+
+        });
+    </script>
+    <script nonce="mD9c0GH9PkOQnGIx+cdhJA==" type='text/javascript'> $(document).ready(function () {changeFontSize(''); }); </script></head>
+<body>
+    <form name="aspnetForm" method="post" action="./QlJIQzAxMDAwMDA5MTk2Ng==-7pK4jfWu7gI=" id="aspnetForm">
+<div>
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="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" />
+</div>
+
+<script nonce="mD9c0GH9PkOQnGIx+cdhJA==" type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['aspnetForm'];
+if (!theForm) {
+    theForm = document.aspnetForm;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script nonce="mD9c0GH9PkOQnGIx+cdhJA==" src="/WebResource.axd?d=A6YYDgWKIQzwmAMiCWy8sInV_eyx9GQ0XGTcQok5LIh-kOwu52Wk8rVwt8uI15p8z-bor1qJ7eLv-Qh9icHZDmFVHPWp5CtjMi-O2oJZqzU1&amp;t=639198962985262796" type="text/javascript"></script>
+
+            <input type="button" name="ctl00$Button1" value="Button" onclick="javascript:__doPostBack(&#39;ctl00$Button1&#39;,&#39;&#39;)" id="ctl00_Button1" class="d-none" />
+
+        <div class="page">
+            <div class="AccessibilityHeader">
+                <a href="#divMainContent">Skip to main content</a> &nbsp;&nbsp;||&nbsp;&nbsp;
+    <a id="ctl00_HyperLink52" href="../screenreader.aspx">Screen Reader Access</a>
+                &nbsp;&nbsp;||&nbsp; Text Size<input type="submit" name="ctl00$btnFontLarge" value="A+" id="ctl00_btnFontLarge" class="fontSize" />
+                |              
+        <input type="submit" name="ctl00$btnFontNormal" value="A-" id="ctl00_btnFontNormal" class="fontSize" />
+                &nbsp;||&nbsp;Select Theme
+    <input type="submit" name="ctl00$btnDark" value="A" id="ctl00_btnDark" class="fontColorDark" />
+                <input type="submit" name="ctl00$btnNormal" value="A" id="ctl00_btnNormal" class="fontColorNormal" />
+            </div>
+            <div class="header align-right">
+                <img id="ctl00_Image5" src='/Images/IndianFlag.gif' alt="Flag" />
+            </div>
+            <div class="fixedmenu">
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td align="right" class="clear topscroll1">
+                            <table cellspacing="0" class="TopMenuSP1">
+                                <tr>
+                                    <td>
+                                        <div id="Div12" class="mattblackmenu">
+                                            <ul>
+                                                <li>
+                                                    <a id="ctl00_HyperLink1" rel="ddsubmenutop1" href="../">Home</a></li>
+                                            </ul>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div id="ddtopmenubar4" class="mattblackmenu">
+                                            <ul>
+                                                <li><a href="#" rel="ddsubmenutop4">About Us</a></li>
+                                            </ul>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div id="MenuCalendar" class="mattblackmenu">
+                                            <ul>
+                                                <li>
+                                                    <a id="ctl00_HyperLink5" href="../calendarm">Calendar</a></li>
+                                            </ul>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div id="ddtopmenubar1" class="mattblackmenu">
+                                            <ul>
+
+                                                <li>
+                                                    <a id="ctl00_HyperLink34" href="../causelist/home">Cause List</a>
+                                                </li>
+                                            </ul>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div id="ddtopmenubar2" class="mattblackmenu">
+                                            <ul>
+                                                <li>
+                                                    <a id="ctl00_HyperLink16" rel="ddsubmenutop1" href="../it_activities">I.T. Activities</a>
+                                                </li>
+                                            </ul>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div id="ddtopmenubar3" class="mattblackmenu">
+                                            <ul>
+                                                <li>
+                                                    <a id="ctl00_HyperLinkVirtualCourt" href="../efiling">
+                                             E-Filing Guide
+                                        
+                                                    </a></li>
+                                            </ul>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div id="Div9" class="mattblackmenusearch">
+                                            <ul>
+                                                <li class="valign-middle">
+                                                    <input name="ctl00$txtSearch" type="text" id="ctl00_txtSearch" class="form-control" placeholder="Search" AutoComplete="Off" aria-label="Search Text" />
+                                                    <button id="ctl00_btnSearch" type="button" id="ctl00_btnSearch" data-event="ctl00$btnSearch" data-cmd="Search" class="csp-btn img-btn valign-middle"><img src='../Images/search.png' class='w-24px' alt='' /></button>
+
+                                                  
+                                                </li>
+                                            </ul>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+            <div class="pageBody">
+                <table width="100%">
+                    <tr>
+                        <td valign="top">
+                            <div id="divMainContent">
+                                
+
+    
+    <input type="hidden" name="ctl00$MainContent$hf_hide_pet_name" id="ctl00_MainContent_hf_hide_pet_name" />
+    <input type="hidden" name="ctl00$MainContent$hf_hide_res_name" id="ctl00_MainContent_hf_hide_res_name" />
+    <table id="ctl00_MainContent_tblMain" class="w-100">
+	<tr>
+		<td align="left" colspan="2">
+                <table class="w-100" cellspacing="0" border="0" id="ctl00_MainContent_fvCaseStatusCri">
+	<tr>
+		<td colspan="2">
+                        <table width="100%" cellpadding="4" class="CSSCaseStatus">
+                            <tr>
+                                <td colspan="6" class="HeaderTopCurv">
+                                    <strong>PRESENT STATUS OF CASE :
+                                        <span id="ctl00_MainContent_fvCaseStatusCri_Label18">FA-227/1966</span>
+                                    </strong>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th class="w-20">Case Number :
+                                </th>
+                                <td class="w-30">
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_lblCaseNo">FA-227/1966</span>
+                                </td>
+                                <th class="w-20">Date of Filing :
+                                </th>
+                                <td class="w-30">
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label26">15-Jul-1966</span>
+                                </td>
+                            </tr>
+                            
+                            <tr>
+                                <th>Subject :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label23"></span>
+                                </td>
+                                <th>Registration Date :
+                                </th>
+                                <td valign="top">
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label4351">15-Jul-1966</span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th>District :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_lblDist">Muzaffarpur</span>
+                                </td>
+                                <th>Lower Court Detail :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label16">/</span>
+                                    ,
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label8"></span>
+                                </td>
+                            </tr>
+                            
+                            <tr>
+                                <th>Petitioner :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label6">Bidya Singh</span>
+                                </td>
+                                <th>Petitioner Advocate :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label2">x</span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th>Respondent :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label3">Shrimati Jaya Devi</span>
+                                </td>
+                                <th>Respondent Advocate :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label7"></span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th>Purpose :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label31">FOR HEARING</span>
+                                </td>
+                                <th>Present Status :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label5">PENDING</span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th>Current Position :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label12">ADJOURNED</span>
+                                    
+                                </td>
+                                <th>Action Date :
+                                </th>
+                                <td>
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label13">28-Oct-2026</span>
+                                    
+                                </td>
+                            </tr>
+
+                            <tr id="ctl00_MainContent_fvCaseStatusCri_Tr1">
+			<th>Court :
+                                </th>
+			<td colspan="3">
+                                    <span id="ctl00_MainContent_fvCaseStatusCri_Label17">Mr. Justice Khatim Reza</span>
+                                </td>
+		</tr>
+		
+
+                            
+                        </table>
+                    </td>
+	</tr>
+</table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trCasePos">
+		<td>
+                <table id="ctl00_MainContent_trListSerial" width="100%">
+			<tr id="ctl00_MainContent_Tr5">
+				<td>
+                            
+                        </td>
+			</tr>
+		</table>
+		
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trCD1">
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>DOCUMENTS RECEIVED </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trCD">
+		<td>
+                <table width="100%" cellspacing="0" cellpadding="0">
+                    <tr>
+                        <td class="CSSTableGeneratorViewGrid">
+                            <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvCD">
+		<tr>
+			<th scope="col">Document Type</th><th scope="col">Letter No.</th><th scope="col">Letter Date</th><th scope="col">Receiving Date</th><th scope="col">Received From</th><th scope="col">High Court Ref. No.</th>
+		</tr><tr>
+			<td>Undelivered Registered Post</td><td align="center">&nbsp;</td><td>&nbsp;</td><td>15-Dec-2025</td><td>OTHER</td><td>21846</td>
+		</tr><tr>
+			<td>Lower Court Record</td><td align="center">01</td><td>02-Mar-2026</td><td>25-Mar-2026</td><td>Sub Judge</td><td>6733</td>
+		</tr>
+	</table>
+</div>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>LIST OF ADDITIONAL PETITIONERS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trPetitioner">
+		<td>
+                <table width="100%" cellspacing="0" cellpadding="0">
+                    <tr>
+                        <td class="CSSTableGeneratorViewGrid">
+                            <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvPet">
+		<tr>
+			<th scope="col">Petitioner No.</th><th scope="col">Petitioner Name</th><th scope="col">Address</th><th scope="col">Advocate</th>
+		</tr><tr>
+			<td align="center">2</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl02_lblPetName1">Shib Chandra Singh,</span>
+                                        </td><td>resident of Village-Narsinghpur Chakla Nail, Pergana Bisara, Police Station-Munsifi and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">3</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl03_lblPetName1">Ramsowarath Singh,</span>
+                                        </td><td>resident of Village-Narsinghpur Chakla Nail, Pergana Bisara, Police Station-Munsifi and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">4</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl04_lblPetName1">Dasrath Singh,</span>
+                                        </td><td>resident of Village-Narsinghpur Chakla Nail, Pergana Bisara, Police Station-Munsifi and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">5</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl05_lblPetName1">Nagendra Singh,</span>
+                                        </td><td>resident of Village-Narsinghpur Chakla Nail, Pergana Bisara, Police Station-Munsifi and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">6</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl06_lblPetName1">Umashankar Singh (Deceased)</span>
+                                        </td><td>resident of Village-Narsinghpur Chakla Nail, Pergana Bisara, Police Station-Munsifi and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">7</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl07_lblPetName1">Rajdeo Singh,</span>
+                                        </td><td>resident of Village-Narsinghpur Chakla Nail, Pergana Bisara, Police Station-Munsifi and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">8</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl08_lblPetName1">Mostt. Bindhani Kuer alias Ajab Kuer alias Anarpari Devi,</span>
+                                        </td><td>resident of Village-Narsinghpur Chakla Nail, Pergana Bisara, Police Station-Munsifi and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">9</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl09_lblPetName1">Mostt. Pawan Devi</span>
+                                        </td><td>resident of Village-Narsinghpur Chakla Nail, Pergana Bisara, Police Station-Munsifi and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">6.1</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl10_lblPetName1">Mostt. Pawan Devi (wife)</span>
+                                        </td><td>x</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">6.2</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl11_lblPetName1">Binit Kumar Singh (son)</span>
+                                        </td><td>x</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">6.3</td><td>
+                                            <span id="ctl00_MainContent_gvPet_ctl12_lblPetName1">Sunita Kumar (daughter)</span>
+                                        </td><td>x</td><td>&nbsp;</td>
+		</tr>
+	</table>
+</div>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>LIST OF ADDITIONAL RESPONDENTS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trRespondent">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvRes">
+		<tr>
+			<th scope="col">Respondent No.</th><th scope="col">Respondent Name</th><th scope="col">Address</th><th scope="col">Advocate</th>
+		</tr><tr>
+			<td align="center">2</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl02_lblResName1">Shri Ram Brich Singh</span>
+                            </td><td>resident of Village Narsinghpur Chakla Nai, Police Station and District Muzaffarpur.</td><td>VAGISHA PRAGYA VACAKNAVI</td>
+		</tr><tr>
+			<td align="center">3</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl03_lblResName1">Shri Ram Kripal Singh</span>
+                            </td><td>resident of Village-Narsinghpur Chakla Nai, Police Station and District Muzaffarpur.</td><td>VAGISHA PRAGYA VACAKNAVI</td>
+		</tr><tr>
+			<td align="center">4</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl04_lblResName1">Shri Bindeshwar Singh (Deceased)</span>
+                            </td><td>resident of Village-Narsinghpur Chakla Nai, Police Station and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">5</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl05_lblResName1">Shri Bhola Singh</span>
+                            </td><td>resident of Village-Narsinghpur Chakla Nai, Police Station and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">6</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl06_lblResName1">Shri Kailash Singh,</span>
+                            </td><td>resident of Village-Narsinghpur Chakla Nai, Police Station and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">7</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl07_lblResName1">Mostt. Rampari Kuer (Deceased)</span>
+                            </td><td>resident of Village-Narsinghpur Chakla Nai, Police Station and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">8</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl08_lblResName1">Looja Pandit (Deceased)</span>
+                            </td><td>resident of Village-Mamika Bishunpur, Police Station and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">9</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl09_lblResName1">Bechan Singh,</span>
+                            </td><td>resident of Village-Mamika Bishunpur, Police Station and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">10</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl10_lblResName1">Bhagwan Singh,</span>
+                            </td><td>resident of Village-Mamika Bishunpur, Police Station and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">11</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl11_lblResName1">Krishna Deva Missir,</span>
+                            </td><td>resident of Village-Mamika Bishunpur, Police Station and District Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">4.1</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl12_lblResName1">Smt. Inder Devi</span>
+                            </td><td>x</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">7.1</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl13_lblResName1">Smt. Sushila Devi</span>
+                            </td><td>resident of Village-Harsinghpur Chakla Nai, Police Station and District-Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">7.2</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl14_lblResName1">Ashok Singh,</span>
+                            </td><td>resident of Village-Harsinghpur Chakla Nai, Police Station and District-Muzaffarpur.</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">8.1</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl15_lblResName1">Mostt. Deowati Kuer</span>
+                            </td><td>x</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">8.2</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl16_lblResName1">Ram Pratap Pandit</span>
+                            </td><td>x</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">8.3</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl17_lblResName1">Muneshwar Pandit,</span>
+                            </td><td>x</td><td>&nbsp;</td>
+		</tr><tr>
+			<td align="center">8.4</td><td>
+                                <span id="ctl00_MainContent_gvRes_ctl18_lblResName1">Fekani Kuer,</span>
+                            </td><td>x</td><td>&nbsp;</td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>ADDITIONAL ADVOCATES DETAILS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trAddAdv">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvAdv">
+		<tr>
+			<th scope="col">ADVOCATE NAME</th><th scope="col">Party</th>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAdv_ctl02_Label2">SAATVIKA SINGH</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvAdv_ctl02_Label1456546">RESPONDENT</span>
+                            </td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAdv_ctl03_Label2">SAATVIKA SINGH</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvAdv_ctl03_Label1456546">RESPONDENT</span>
+                            </td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAdv_ctl04_Label2">Suman Kumar</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvAdv_ctl04_Label1456546">PETITTIONER</span>
+                            </td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAdv_ctl05_Label2">Saubhagya Suman</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvAdv_ctl05_Label1456546">PETITTIONER</span>
+                            </td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAdv_ctl06_Label2">Ajit Kumar</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvAdv_ctl06_Label1456546">PETITTIONER</span>
+                            </td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>LIST OF OBJECTIONS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trObjection">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvDefects">
+		<tr class="NoRecords">
+			<td colspan="4">
+                        NO RECORDS
+                    </td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>CASE PROCEEDINGS HISTORY </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trProceeding">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvProceedings">
+		<tr>
+			<th scope="col">COURT</th><th scope="col">PURPOSE</th><th scope="col">LISTING DATE</th><th scope="col">ACTION</th><th scope="col">NEXT LISTING DATE</th>
+		</tr><tr>
+			<td>&nbsp;</td><td>FOR ADMISSION</td><td>&nbsp;</td><td>&nbsp;</td><td>03-Feb-2024</td>
+		</tr><tr>
+			<td>Mr. Justice Khatim Reza</td><td>TO BE MENTIONED</td><td>06-Feb-2024</td><td>VIDE ORDER</td><td>&nbsp;</td>
+		</tr><tr>
+			<td>Mr. Justice R. P. Mishra</td><td>FOR ORDERS (ON PETITIONS)</td><td>09-Jul-2024</td><td>PASS OVER</td><td>11-Jul-2024</td>
+		</tr><tr>
+			<td>Mr. Justice R. P. Mishra</td><td>FOR ORDERS (ON PETITIONS)</td><td>22-Jul-2024</td><td>CARRY FORWARD</td><td>23-Jul-2024</td>
+		</tr><tr>
+			<td>Mr. Justice R. P. Mishra</td><td>FOR ORDERS (ON PETITIONS)</td><td>23-Jul-2024</td><td>CARRY FORWARD</td><td>25-Jul-2024</td>
+		</tr><tr>
+			<td>Mr. Justice R. P. Mishra</td><td>FOR ORDERS (ON PETITIONS)</td><td>30-Sep-2024</td><td>PASS OVER</td><td>01-Oct-2024</td>
+		</tr><tr>
+			<td>The Joint Registrar Judicial  Lawazima</td><td>MISCELLANEOUS</td><td>01-Nov-2025</td><td>VIDE ORDER</td><td>&nbsp;</td>
+		</tr><tr>
+			<td>Mr. Justice Ashok Kumar Pandey</td><td>FOR ORDERS (ON OFFICE NOTES)</td><td>01-Dec-2025</td><td>VIDE ORDER</td><td>15-Dec-2025</td>
+		</tr><tr>
+			<td>Mr. Justice Chandra Prakash Singh</td><td>FOR ORDERS (ON OFFICE NOTES) - II</td><td>15-Dec-2025</td><td>VIDE ORDER</td><td>&nbsp;</td>
+		</tr><tr>
+			<td>Mr. Justice Ramesh Chand Malviya</td><td>FOR ORDERS (ON OFFICE NOTES)</td><td>13-Jan-2026</td><td>VIDE ORDER</td><td>10-Feb-2026</td>
+		</tr><tr>
+			<td>Mr. Justice Ramesh Chand Malviya</td><td>FOR ORDERS (ON OFFICE NOTES)</td><td>10-Feb-2026</td><td>CALL REPORT</td><td>24-Feb-2026</td>
+		</tr><tr>
+			<td>Mr. Justice S. B. P. Singh</td><td>FOR ORDERS (ON PETITIONS)-I</td><td>20-Aug-2026</td><td>ADJOURNED</td><td>01-Sep-2026</td>
+		</tr><tr>
+			<td>Mr. Justice S. B. P. Singh</td><td>FOR ORDERS (ON PETITIONS)-I</td><td>01-Sep-2026</td><td>ADJOURNED</td><td>17-Sep-2026</td>
+		</tr><tr>
+			<td>Mr. Justice S. B. P. Singh</td><td>FOR HEARING -I</td><td>17-Sep-2026</td><td>ADJOURNED</td><td>06-Oct-2026</td>
+		</tr><tr>
+			<td>Mr. Justice Ramesh Chand Malviya</td><td>FOR HEARING</td><td>07-Oct-2026</td><td>ADJOURNED</td><td>12-Oct-2026</td>
+		</tr><tr>
+			<td>Mr. Justice Ramesh Chand Malviya</td><td>FOR HEARING</td><td>12-Oct-2026</td><td>ADJOURNED</td><td>28-Oct-2026</td>
+		</tr><tr>
+			<td>Mr. Justice Ramesh Chand Malviya</td><td>FOR HEARING</td><td>28-Oct-2026</td><td>ADJOURNED</td><td>03-Nov-2026</td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>IA FILING DETAILS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trIA">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvIA">
+		<tr>
+			<th scope="col">IA Number</th><th scope="col">OLD IA NUMBER</th><th scope="col">IA Filing Date</th><th scope="col">STATUS</th><th scope="col">TYPE OF PRAYER</th>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvIA_ctl02_Label1TYUU">1</span>/
+                                <span id="ctl00_MainContent_gvIA_ctl02_Label34">2024</span>
+                            </td><td>&nbsp;</td><td>05-Feb-2024</td><td>
+                                <span id="ctl00_MainContent_gvIA_ctl02_Label1RTYTR">DISPOSED</span>
+                            </td><td>misc</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvIA_ctl03_Label1TYUU">2</span>/
+                                <span id="ctl00_MainContent_gvIA_ctl03_Label34">2024</span>
+                            </td><td>&nbsp;</td><td>05-Feb-2024</td><td>
+                                <span id="ctl00_MainContent_gvIA_ctl03_Label1RTYTR">DISPOSED</span>
+                            </td><td>misc</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvIA_ctl04_Label1TYUU">3</span>/
+                                <span id="ctl00_MainContent_gvIA_ctl04_Label34">2026</span>
+                            </td><td>&nbsp;</td><td>14-May-2026</td><td>
+                                <span id="ctl00_MainContent_gvIA_ctl04_Label1RTYTR">PENDING</span>
+                            </td><td>misc</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvIA_ctl05_Label1TYUU">4</span>/
+                                <span id="ctl00_MainContent_gvIA_ctl05_Label34">2026</span>
+                            </td><td>&nbsp;</td><td>29-Aug-2026</td><td>
+                                <span id="ctl00_MainContent_gvIA_ctl05_Label1RTYTR">DISPOSED</span>
+                            </td><td>misc</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvIA_ctl06_Label1TYUU">5</span>/
+                                <span id="ctl00_MainContent_gvIA_ctl06_Label34">2026</span>
+                            </td><td>&nbsp;</td><td>29-Aug-2026</td><td>
+                                <span id="ctl00_MainContent_gvIA_ctl06_Label1RTYTR">DISPOSED</span>
+                            </td><td>substitution</td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>AO FILING DETAILS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trAO">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvAO">
+		<tr>
+			<th scope="col">AO Number</th><th scope="col">AO Filing Date</th><th scope="col">Filed By</th><th scope="col">Name of Advocate</th><th scope="col">Type of Document</th>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl02_LabelFGH1">859323</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl02_Label34">2025</span>
+                            </td><td>10-Oct-2025</td><td>Bidya Singh</td><td>Suman Kumar</td><td>TALBANA ETC.</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl03_LabelFGH1">859328</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl03_Label34">2025</span>
+                            </td><td>10-Oct-2025</td><td>Bidya Singh</td><td>Suman Kumar</td><td>REGISTERED COVER WITH A/D ETC.</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl04_LabelFGH1">871405</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl04_Label34">2025</span>
+                            </td><td>19-Nov-2025</td><td>Shri Ram Kripal Singh</td><td>vagisha pragya vacaknavi</td><td>Vakalatnama for OP</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl05_LabelFGH1">875422</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl05_Label34">2025</span>
+                            </td><td>28-Nov-2025</td><td>Bidya Singh</td><td>Suman  Kumar</td><td>Documents</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl06_LabelFGH1">880741</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl06_Label34">2025</span>
+                            </td><td>10-Dec-2025</td><td>Nagendra Prasad Singh</td><td>Suman  Kumar</td><td>Supplementary Affidavit</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl07_LabelFGH1">874219</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl07_Label34">2026</span>
+                            </td><td>10-Feb-2026</td><td>Shri Ram Kripal Singh</td><td>vagisha pragya vacaknavi</td><td>RECEIPT</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl08_LabelFGH1">915583</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl08_Label34">2026</span>
+                            </td><td>14-May-2026</td><td>Shri Ram Kripal Singh</td><td>vagisha pragya vacaknavi</td><td>&nbsp;</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl09_LabelFGH1">958930</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl09_Label34">2026</span>
+                            </td><td>28-Aug-2026</td><td>Nagendra Singh</td><td>Suman  Kumar</td><td>Reply to IA</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl10_LabelFGH1">958974</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl10_Label34">2026</span>
+                            </td><td>28-Aug-2026</td><td>Nagendra Singh</td><td>Suman  Kumar</td><td>&nbsp;</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl11_LabelFGH1">958983</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl11_Label34">2026</span>
+                            </td><td>28-Aug-2026</td><td>Nagendra Singh</td><td>Suman  Kumar</td><td>&nbsp;</td>
+		</tr><tr>
+			<td>
+                                <span id="ctl00_MainContent_gvAO_ctl12_LabelFGH1">958990</span>/
+                                <span id="ctl00_MainContent_gvAO_ctl12_Label34">2026</span>
+                            </td><td>29-Aug-2026</td><td>VIMLESH KUMAR</td><td>Saubhagya Suman</td><td>VAKALATNAMA</td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>FAX STATUS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trFAX">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+
+</div>
+                <strong>---------------ADDITIONAL FAX DETAIL---------------</strong>
+                <div>
+
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>CERTIFIED COPY STATUS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trCOPY">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvCOPY">
+		<tr class="NoRecords">
+			<td colspan="7">
+                        NO RECORDS
+                    </td>
+		</tr>
+	</table>
+</div>
+                <br />
+                <strong>FEE DETAIL</strong>
+                <br />
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvFee">
+		<tr class="NoRecords">
+			<td colspan="9">
+                        NO RECORDS
+                    </td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>CERTIFIED COPY STATUS(ON WINDOW) </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trCOPYWIN">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvCOPYWIN">
+		<tr>
+			<th scope="col">REQ NO</th><th scope="col">REQ YEAR</th><th scope="col">APPLICANT NAME</th><th scope="col">ORDER DT.</th><th scope="col">REQUISITION DT.</th><th scope="col">NO. OF PAGE</th><th scope="col">AMOUNT</th>
+		</tr><tr>
+			<td>19056</td><td>2025</td><td>Ravi Sinha</td><td>06-Feb-2024</td><td>16-Jul-2025</td><td>1</td><td>5</td>
+		</tr><tr>
+			<td>19060</td><td>2025</td><td>Ravi Sinha</td><td>06-Feb-2024</td><td>16-Jul-2025</td><td>1</td><td>5</td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>ORDERS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trOrders">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvOrders1">
+		<tr>
+			<th scope="col">Order Number</th><th scope="col">Case Number</th><th scope="col">Petitioner's Name</th><th scope="col">Respondent's Name</th><th scope="col">Order Date</th><th scope="col">Email Sent</th><th scope="col">Details</th>
+		</tr><tr>
+			<td>75</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl02_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl02_Label61">Shrimati Jaya Devi</span>
+                            </td><td>06-Feb-2024</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl02$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl02_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>76</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl03_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl03_Label61">Shrimati Jaya Devi</span>
+                            </td><td>18-Sep-2025</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl03$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl03_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>78</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl04_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl04_Label61">Shrimati Jaya Devi</span>
+                            </td><td>01-Dec-2025</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl04$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl04_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>79</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl05_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl05_Label61">Shrimati Jaya Devi</span>
+                            </td><td>15-Dec-2025</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl05$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl05_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>80</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl06_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl06_Label61">Shrimati Jaya Devi</span>
+                            </td><td>13-Jan-2026</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl06$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl06_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>81</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl07_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl07_Label61">Shrimati Jaya Devi</span>
+                            </td><td>10-Feb-2026</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl07$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl07_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>82</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl08_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl08_Label61">Shrimati Jaya Devi</span>
+                            </td><td>20-Aug-2026</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl08$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl08_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>83</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl09_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl09_Label61">Shrimati Jaya Devi</span>
+                            </td><td>01-Sep-2026</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl09$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl09_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>84</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl10_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl10_Label61">Shrimati Jaya Devi</span>
+                            </td><td>17-Sep-2026</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl10$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl10_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>85</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl11_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl11_Label61">Shrimati Jaya Devi</span>
+                            </td><td>07-Oct-2026</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl11$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl11_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>86</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl12_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl12_Label61">Shrimati Jaya Devi</span>
+                            </td><td>12-Oct-2026</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl12$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl12_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr><tr>
+			<td>87</td><td>FA-227/1966</td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl13_Label6">Bidya Singh</span>
+                            </td><td>
+                                <span id="ctl00_MainContent_gvOrders1_ctl13_Label61">Shrimati Jaya Devi</span>
+                            </td><td>28-Oct-2026</td><td>N</td><td>
+                                <input type="submit" name="ctl00$MainContent$gvOrders1$ctl13$LinkButton1" value="VIEW" id="ctl00_MainContent_gvOrders1_ctl13_LinkButton1" class="btn-link-style" />
+                            </td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+	<tr>
+		<td>&nbsp;
+            </td>
+	</tr>
+	<tr>
+		<td>
+                <table width="100%" cellspacing="0">
+                    <tr>
+                        <td class="HeaderLeft w-25"></td>
+                        <td class="HeaderTopCurv w-50">
+                            <strong>JUDGEMENTS </strong>
+                        </td>
+                        <td class="HeaderRight w-25"></td>
+                    </tr>
+                </table>
+            </td>
+	</tr>
+	<tr id="ctl00_MainContent_trJudgement">
+		<td class="CSSTableGeneratorViewGrid" colspan="2">
+                <div>
+	<table class="dataTable" cellspacing="0" rules="all" border="1" id="ctl00_MainContent_gvJudgment1">
+		<tr class="NoRecords">
+			<td colspan="7">
+                        Record Not Found
+                    </td>
+		</tr>
+	</table>
+</div>
+            </td>
+	</tr>
+</table>
+
+
+
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td align="left"></td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <center>
+                                <div class="footer">
+                                    This Application is developed and managed by Programmers Team, Hon'ble Patna High
+                                Court. Email : <strong>hcpat-bih[at]nic.in</strong>
+                                    <br />
+                                    <b>Copyright © Patna High Court 2013. All rights reserved. </b>
+                                </div>
+                            </center>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+    
+<div>
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="8C861E7F" />
+	<input type="hidden" name="__SCROLLPOSITIONX" id="__SCROLLPOSITIONX" value="0" />
+	<input type="hidden" name="__SCROLLPOSITIONY" id="__SCROLLPOSITIONY" value="0" />
+	<input type="hidden" name="__VIEWSTATEENCRYPTED" id="__VIEWSTATEENCRYPTED" value="" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="8sLCYQxGR8lne8a9+7Sdm9yqfXljsG1HdVQ206EYxQDavGILyJAEpkxPneTDQZ4mC68/u3s5Uz6fabXoujNf2iYdE5GxcrAduQhQdB3guYfDVs8v9pXaiQhevtMw4mvLKZXukokpEz6IzLSiB4XLmRwdXY8XGA3VF3E0CGGpXH7+HmZJLS60gxd60CseXm7hngISDNivCtmoakqGMMPVur7HljTomdelEPkTJhKyAhlCHJyhVk2v9lB4lC0A3+HEMPhtEAvtW//EG/wwAXry8RIvlc3FweF7p9b6dmzS/rMjrUJ0FAsJKoGNdQSJee5OzFUKKJ2qZUBUi6DC6ykoUDh4oIY6vBj/FV/Eb8v6gbP9jVblP83J+gmF0CqmcbwJ/73RW+8fetZlKVkINCmOs99L7N54s9YtcTkiJoXu2lqv4BWn8sdlgXMixP2oyZBw8Qhnm96+UsNJ9SGiaBZCSycyBWB5cWBcv5Pp+4zmeclc6NH6jXn4uUKZx6xfynHh9IiWqpZcgslXLpsoMEk5ASBI+ygFr9mHShHsweEAHFldYKzHaBm/IRomIJPuz/CxBJggx0PT4TH/zOVrYLA3o4iFdLDNsdPY7kL/rXbinE0=" />
+</div>
+
+<script nonce="mD9c0GH9PkOQnGIx+cdhJA==" type="text/javascript">
+//<![CDATA[
+
+theForm.oldSubmit = theForm.submit;
+theForm.submit = WebForm_SaveScrollPositionSubmit;
+
+theForm.oldOnSubmit = theForm.onsubmit;
+theForm.onsubmit = WebForm_SaveScrollPositionOnSubmit;
+//]]>
+</script>
+</form>
+    <script type="text/javascript" nonce="mD9c0GH9PkOQnGIx+cdhJA==">
+        ddlevelsmenu.setup("ddtopmenubar4", "topbar")
+    </script>
+    <ul id="ddsubmenutop4" class="ddsubmenustyle">
+        <li class="ddsubmenu w-350px">
+            <table>
+                <tr>
+                    <th>About Patna High Court
+                    </th>
+                </tr>
+                <tr>
+                    <td align="justify">The Judiciary is a distinct and independent arm of Government entrusted with judicial
+                    authority, and mandated to administer and deliver justice to the people of India.
+                    It plays a fundamental role in the promotion of law and order, human rights, social
+                    justice, morality and good governance.
+                    <br />
+                        <br />
+                        The independence of the Judiciary is guaranteed by the constitution in a number
+                    of its provisions regarding among others, the appointment, removal, salary and other
+                    conditions of service of judicial officers. The core of the Judiciary's independence
+                    is the absence of any interference for the Executive or the Legislature in judicial
+                    decisions.
+                    <br />
+                        <br />
+                        The mandate of the Judiciary is to establish and facilitate effective and efficient
+                    machinery capable of functioning as an adjudicating authority in India and of quickly
+                    administering and delivering justice and related services to the people of India.
+                    The key function of the Judiciary is therefore, the adjudication of civil and criminal
+                    cases. In addition, it interprets the constitution and gives effect to its provisions,
+                    as well as providing the expertise in interpreting of the laws. Further, the Judiciary
+                    performs other related duties in promotion of human rights, social justice and morality.
+                    </td>
+                </tr>
+                <tr>
+                    <td align="right">
+                        <a id="ctl00_HyperLink15" href="../AboutUs">more...</a>
+                    </td>
+                </tr>
+            </table>
+        </li>
+    </ul>
+</body>
+</html>

@@ -1,0 +1,42 @@
+name: Daily Case Status & Order AI Monitor
+
+on:
+  schedule:
+    # Runs at 14:00 UTC (7:30 PM IST) every day
+    - cron: '0 14 * * *'
+  workflow_dispatch: # Allows manual triggering from GitHub Actions UI
+
+jobs:
+  monitor-case-updates:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python Dependencies
+        run: |
+          pip install --quiet requests beautifulsoup4 PyMuPDF urllib3 google-generativeai
+
+      - name: Run Case Status Monitor & Gemini Order AI
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python -u court_portal/scripts/scan_case_updates.py --limit 30
+
+      - name: Commit & Push Case Updates
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action [Case Updates]"
+          git add court_portal/shared/case_updates_data.js court_portal/scripts/case_status_snapshots.json court_portal/scripts/case_updates_progress.json court_portal/case_updates/orders_pdf/ || true
+          if git diff --staged --quiet; then
+            echo "No changes in case updates to commit."
+          else
+            git commit -m "Auto-update: Daily case status, orders and AO filings [skip ci]"
+            git push
+          fi

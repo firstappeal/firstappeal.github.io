@@ -61,8 +61,42 @@
             </div>
         </section>
 
+        <!-- DAILY CASE STATUS UPDATES & ORDERS ALERT -->
+        <section id="caseUpdatesReminderSection" class="compliance-reminder-section" style="display:none; border-left-color: #8b5cf6; margin-bottom: 1.5rem;">
+            <div class="reminder-header">
+                <div class="reminder-title-wrap">
+                    <div class="reminder-icon-pulse" style="background: rgba(139, 92, 246, 0.2); color: #8b5cf6;">
+                        <i class="fa-solid fa-satellite-dish"></i>
+                    </div>
+                    <div>
+                        <h2>Case Updates &amp; Order AI Alerts</h2>
+                        <p class="reminder-subtitle">Background monitoring detected new court orders, AO filings &amp; documents</p>
+                    </div>
+                </div>
+                <div class="reminder-header-actions">
+                    <a href="case_updates/index.html?filter=needs_compliance" id="updatesActionBadge" class="reminder-pill-badge badge-amber" style="text-decoration:none;cursor:pointer;" title="Orders requiring compliance review">
+                        <i class="fa-solid fa-triangle-exclamation"></i> <span id="updatesActionCount">0</span> Needs Compliance
+                    </a>
+                    <a href="case_updates/index.html?filter=orders" id="updatesOrdersBadge" class="reminder-pill-badge" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd; text-decoration:none;cursor:pointer;" title="New orders passed">
+                        <i class="fa-solid fa-gavel"></i> <span id="updatesOrdersCount">0</span> Orders
+                    </a>
+                    <a href="case_updates/index.html" class="reminder-portal-link" style="color: #a78bfa;">
+                        Open Case Updates <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+                </div>
+            </div>
+        </section>
+
         <!-- PORTAL APPLICATIONS GRID -->
         <main class="portal-grid">
+            <a href="case_updates/index.html" class="portal-card" style="border-left: 3px solid #8b5cf6;">
+                <div class="card-icon" style="background: rgba(139, 92, 246, 0.15); color: #8b5cf6;">
+                    <i class="fa-solid fa-satellite-dish"></i>
+                </div>
+                <h2>Case Updates &amp; Order AI</h2>
+                <p>Track status website changes, new AO filings, documents received, and Gemini-analyzed court orders with compliance alerts.</p>
+            </a>
+
             <a href="compliance_portal/index.html" class="portal-card" style="border-left: 3px solid #f59e0b;">
                 <div class="card-icon" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">
                     <i class="fa-solid fa-clipboard-check"></i>
@@ -229,9 +263,10 @@
         gInput.addEventListener('input', () => renderGlobalResults(gInput.value));
         document.addEventListener('click', (e) => { if (!gInput.contains(e.target)) gResults.style.display = 'none'; });
     </script>
-    <script src="shared/db.js?v=3"></script>
+    <script src="shared/db.js?v=4"></script>
     <script src="shared/cases_db.js?v=3"></script>
-    <script src="shared/case_urls.js?v=1"></script>
+    <script src="shared/case_urls.js?v=2"></script>
+    <script src="shared/case_updates_data.js?v=1"></script>
 
     <!-- SYNC RECENT CASES FROM SUPABASE -->
     <script>
@@ -254,7 +289,7 @@
       });
     </script>
 
-    <!-- DAILY COMPLIANCE REMINDERS SCRIPT -->
+    <!-- DAILY COMPLIANCE & CASE UPDATES REMINDERS SCRIPT -->
     <script>
       function parseDateToMidnight(dStr) {
         if (!dStr) return null;
@@ -334,11 +369,56 @@
         sec.style.display = 'block';
       }
 
+      async function renderCaseUpdatesAlerts() {
+        const sec = document.getElementById('caseUpdatesReminderSection');
+        const actionBadge = document.getElementById('updatesActionBadge');
+        const actionCountEl = document.getElementById('updatesActionCount');
+        const ordersBadge = document.getElementById('updatesOrdersBadge');
+        const ordersCountEl = document.getElementById('updatesOrdersCount');
+        if (!sec) return;
+
+        let updates = [];
+        try {
+          if (window.PortalDB && typeof window.PortalDB.getCaseUpdates === 'function') {
+            updates = await window.PortalDB.getCaseUpdates();
+          } else if (typeof CASE_UPDATES_DATA !== 'undefined') {
+            updates = CASE_UPDATES_DATA;
+          }
+        } catch(e) {
+          updates = typeof CASE_UPDATES_DATA !== 'undefined' ? CASE_UPDATES_DATA : [];
+        }
+
+        if (!updates || updates.length === 0) {
+          sec.style.display = 'none';
+          return;
+        }
+
+        const needsAction = updates.filter(u =>
+          (u.update_type === 'order' || u.update_type === 'judgment') &&
+          u.has_directions &&
+          u.status !== 'registered_in_compliance'
+        );
+        const newOrders = updates.filter(u => u.update_type === 'order' || u.update_type === 'judgment');
+
+        if (actionCountEl) actionCountEl.textContent = needsAction.length;
+        if (ordersCountEl) ordersCountEl.textContent = newOrders.length;
+
+        if (needsAction.length > 0) {
+          actionBadge.style.display = 'inline-flex';
+        } else {
+          actionBadge.className = 'reminder-pill-badge badge-neutral';
+        }
+
+        sec.style.display = 'block';
+      }
+
       document.addEventListener('DOMContentLoaded', () => {
         renderComplianceReminders();
+        renderCaseUpdatesAlerts();
       });
       window.addEventListener('pageshow', () => {
         renderComplianceReminders();
+        renderCaseUpdatesAlerts();
       });
     </script>
 

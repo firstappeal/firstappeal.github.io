@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Case Updates &amp; Order AI - Patna High Court</title>
+  <!-- Offline System Fonts -->
+  <style>
+    :root {
+      --font-ui: 'Segoe UI', 'Ubuntu', 'Helvetica Neue', Arial, sans-serif;
+    }
+    body { font-family: var(--font-ui); }
+  </style>
+  <link rel="stylesheet" href="../shared/offline_icons.css">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <div class="app-container">
+    <!-- TOP NAVBAR -->
+    <header class="navbar no-print">
+      <div class="nav-brand">
+        <a href="../index.html" class="back-link" title="Return to Dashboard">
+          <i class="fa-solid fa-arrow-left"></i> Dashboard
+        </a>
+        <div class="brand-logo">
+          <i class="fa-solid fa-satellite-dish"></i>
+        </div>
+        <div class="brand-text">
+          <h1>Case Updates &amp; Order AI</h1>
+          <p>Patna High Court — Automated Status Tracking, Gemini Analysis &amp; Compliance Integration</p>
+        </div>
+      </div>
+
+      <div class="nav-actions">
+        <span class="live-sync-indicator" id="liveSyncStatus">
+          <i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Background Sync Active
+        </span>
+        <button type="button" class="btn btn-secondary" id="openApiKeyModalBtn" title="Configure Gemini AI Key">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini AI Setup
+        </button>
+        <button type="button" class="btn btn-secondary" id="triggerScanBtn" title="Run status scan now">
+          <i class="fa-solid fa-arrows-rotate"></i> Check Updates Now
+        </button>
+        <a href="../compliance_portal/index.html" class="btn btn-primary" style="text-decoration:none;" title="Open Compliance Portal">
+          <i class="fa-solid fa-clipboard-check"></i> Compliance Portal
+        </a>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+      <!-- KPI STATS CARDS -->
+      <section class="kpi-grid no-print">
+        <div class="kpi-card blue" id="cardTotalUpdates">
+          <div class="kpi-icon"><i class="fa-solid fa-bell"></i></div>
+          <div class="kpi-data">
+            <span class="kpi-value" id="kpiTotalUpdates">0</span>
+            <span class="kpi-label">Total Updates Detected</span>
+          </div>
+        </div>
+
+        <div class="kpi-card purple" id="cardOrders">
+          <div class="kpi-icon"><i class="fa-solid fa-gavel"></i></div>
+          <div class="kpi-data">
+            <span class="kpi-value" id="kpiOrdersCount">0</span>
+            <span class="kpi-label">New Orders &amp; Judgments</span>
+          </div>
+        </div>
+
+        <div class="kpi-card amber" id="cardPendingAction">
+          <div class="kpi-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+          <div class="kpi-data">
+            <span class="kpi-value" id="kpiPendingActionCount">0</span>
+            <span class="kpi-label">Action / Compliance Required</span>
+          </div>
+        </div>
+
+        <div class="kpi-card teal" id="cardDocuments">
+          <div class="kpi-icon"><i class="fa-solid fa-file-invoice"></i></div>
+          <div class="kpi-data">
+            <span class="kpi-value" id="kpiDocsCount">0</span>
+            <span class="kpi-label">Documents Received</span>
+          </div>
+        </div>
+
+        <div class="kpi-card orange" id="cardAoFilings">
+          <div class="kpi-icon"><i class="fa-solid fa-folder-open"></i></div>
+          <div class="kpi-data">
+            <span class="kpi-value" id="kpiAoCount">0</span>
+            <span class="kpi-label">AO Filings</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- SEARCH & FILTER TOOLBAR -->
+      <section class="toolbar-section no-print">
+        <div class="search-box">
+          <i class="fa-solid fa-magnifying-glass search-icon"></i>
+          <input type="text" id="searchInput" placeholder="Search case number, party, advocate, direction, order number…">
+          <button type="button" class="clear-btn" id="clearSearchBtn">&times;</button>
+        </div>
+
+        <div class="filters-wrap">
+          <div class="status-tabs" id="filterTabs">
+            <button type="button" class="tab-btn active" data-filter="all">
+              All Updates
+            </button>
+            <button type="button" class="tab-btn" data-filter="orders">
+              <i class="fa-solid fa-gavel"></i> Orders &amp; Judgments
+            </button>
+            <button type="button" class="tab-btn tab-highlight" data-filter="needs_compliance">
+              <i class="fa-solid fa-triangle-exclamation"></i> Needs Compliance Review
+            </button>
+            <button type="button" class="tab-btn" data-filter="documents">
+              <i class="fa-solid fa-file-invoice"></i> Documents Received
+            </button>
+            <button type="button" class="tab-btn" data-filter="ao_filings">
+              <i class="fa-solid fa-folder-open"></i> AO Filings
+            </button>
+            <button type="button" class="tab-btn" data-filter="registered">
+              <i class="fa-solid fa-circle-check"></i> Registered in Compliance
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- UPDATES FEED CONTAINER -->
+      <section class="updates-feed-section">
+        <div class="feed-header">
+          <div class="feed-title-wrap">
+            <h2>Live Updates Feed</h2>
+            <span class="feed-count-pill" id="feedCountPill">Showing 0 updates</span>
+          </div>
+          <div class="feed-actions">
+            <button type="button" class="btn btn-sm btn-secondary" id="markAllReadBtn">
+              <i class="fa-solid fa-check-double"></i> Mark All as Reviewed
+            </button>
+          </div>
+        </div>
+
+        <!-- Updates Container -->
+        <div id="updatesList" class="updates-list">
+          <!-- Rendered dynamically via JavaScript -->
+        </div>
+
+        <!-- Empty State -->
+        <div id="emptyState" class="empty-state" style="display:none;">
+          <div class="empty-icon"><i class="fa-solid fa-inbox"></i></div>
+          <h3>No Case Updates Found</h3>
+          <p>No matching changes detected on monitored case status pages for the selected filter.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="app-footer no-print">
+      <p>&copy; <span id="year"></span> High Court of Judicature at Patna &bull; Unified Case Management System</p>
+    </footer>
+  </div>
+
+  <!-- ── COMPLIANCE REGISTRATION ASSENT MODAL ────────────────── -->
+  <div class="modal-overlay" id="complianceAssentModal">
+    <div class="modal-content" style="max-width: 680px;">
+      <div class="modal-header">
+        <div class="modal-title-with-icon">
+          <div class="modal-icon-badge" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">
+            <i class="fa-solid fa-clipboard-check"></i>
+          </div>
+          <div>
+            <h2>Register Court Order in Compliance Module</h2>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
+              Verify order directions, assigned assistant, and compliance deadline before registration
+            </p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" id="closeAssentModalBtn">&times;</button>
+      </div>
+
+      <form id="complianceAssentForm">
+        <input type="hidden" id="assentUpdateId">
+        <input type="hidden" id="assentCaseType" value="First Appeal">
+
+        <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+          <!-- Case Summary Banner -->
+          <div class="case-meta-banner">
+            <div class="meta-row">
+              <span class="meta-badge" id="assentCaseBadge">FA/227/1966</span>
+              <span class="meta-order-pill" id="assentOrderPill">Order No. 87 dt. 28-10-2026</span>
+            </div>
+            <div class="parties-line" id="assentPartiesLine">
+              Bidya Singh vs. Shrimati Jaya Devi
+            </div>
+          </div>
+
+          <!-- Form Grid -->
+          <div class="form-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px;">
+            <div class="form-group">
+              <label for="assentCaseNo">Case Number <span class="required">*</span></label>
+              <input type="text" class="form-control" id="assentCaseNo" required readonly>
+            </div>
+            <div class="form-group">
+              <label for="assentCaseYear">Case Year <span class="required">*</span></label>
+              <input type="text" class="form-control" id="assentCaseYear" required readonly>
+            </div>
+          </div>
+
+          <div class="form-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px;">
+            <div class="form-group">
+              <label for="assentAssistant">Dealing Assistant Assigned <span class="required">*</span></label>
+              <input type="text" class="form-control" id="assentAssistant" required placeholder="Select or type Dealing Assistant">
+              <div class="field-hint" id="assistantHint">Auto-resolved from section allocation register</div>
+            </div>
+            <div class="form-group">
+              <label for="assentCategory">Compliance Category <span class="required">*</span></label>
+              <select class="form-control" id="assentCategory" required>
+                <option value="Compliance of High Court Order" selected>Compliance of High Court Order</option>
+                <option value="Call for LCR">Call for Lower Court Records (LCR)</option>
+                <option value="Notice Requisition / Service">Notice Requisition / Service</option>
+                <option value="Reconstructed Paperbooks">Reconstructed Paperbooks</option>
+                <option value="Filing of Affidavit / Rejoinder">Filing of Affidavit / Rejoinder</option>
+                <option value="Listing Compliance">Listing / Hearing Compliance</option>
+                <option value="Other Direction">Other Direction</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px;">
+            <div class="form-group">
+              <label for="assentOrderDate">Date Order Passed <span class="required">*</span></label>
+              <input type="date" class="form-control" id="assentOrderDate" required>
+            </div>
+            <div class="form-group">
+              <label for="assentDeadline">
+                Last Date to Comply / Next Listing <span class="required">*</span>
+              </label>
+              <input type="date" class="form-control" id="assentDeadline" required style="border-color: #f59e0b;">
+              <div class="field-hint" style="color: #f59e0b;">Extracted by Gemini AI from order directives</div>
+            </div>
+          </div>
+
+          <div class="form-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px;">
+            <div class="form-group">
+              <label for="assentPriority">Priority Level</label>
+              <select class="form-control" id="assentPriority">
+                <option value="High" selected>High (Urgent Court Deadline)</option>
+                <option value="Medium">Medium (Routine Direction)</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="assentNature">Nature of Action</label>
+              <input type="text" class="form-control" id="assentNature" placeholder="e.g. List for hearing, requisition paperbooks">
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-top: 14px;">
+            <label for="assentDirections">
+              Court Directions / Compliance Requirements <span class="required">*</span>
+            </label>
+            <textarea class="form-control" id="assentDirections" rows="4" required placeholder="Specific court instructions to be monitored until complied..."></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancelAssentBtn">Cancel</button>
+          <button type="submit" class="btn btn-success" id="confirmAssentBtn">
+            <i class="fa-solid fa-check"></i> Give Assent &amp; Register in Compliance Module
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ── GEMINI AI SETUP MODAL ──────────────────────────────── -->
+  <div class="modal-overlay" id="apiKeyModal">
+    <div class="modal-content" style="max-width: 520px;">
+      <div class="modal-header">
+        <div class="modal-title-with-icon">
+          <div class="modal-icon-badge" style="background: rgba(99, 102, 241, 0.15); color: #6366f1;">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+          </div>
+          <div>
+            <h2>Gemini AI Configuration</h2>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
+              Powers automatic order summarization &amp; judicial deadline extraction
+            </p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" id="closeApiKeyModalBtn">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="ai-info-box">
+          <i class="fa-solid fa-circle-info"></i>
+          <div>
+            Your Gemini API Key is used by the system to read newly issued court order and judgment PDFs, extract key directives, and calculate compliance deadlines automatically.
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 14px;">
+          <label for="apiKeyInput">Google Gemini API Key</label>
+          <input type="password" class="form-control" id="apiKeyInput" placeholder="AIzaSy...">
+          <div class="field-hint">Key is saved securely in your browser's local storage and used for order processing.</div>
+        </div>
+
+        <div class="api-status-box" id="apiKeyStatusBox" style="margin-top: 14px; font-size: 0.85rem; padding: 10px; border-radius: 6px; background: rgba(15,23,42,0.6); border: 1px solid var(--border-color);">
+          <span id="apiKeyStatusText"><i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> Default Rule-Based &amp; Environment API Parser Active</span>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancelApiKeyBtn">Close</button>
+        <button type="button" class="btn btn-primary" id="saveApiKeyBtn">
+          <i class="fa-solid fa-floppy-disk"></i> Save API Key
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── VIEW ORDER PDF MODAL ───────────────────────────────── -->
+  <div class="modal-overlay" id="pdfViewerModal">
+    <div class="modal-content" style="max-width: 900px; width: 95%; height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div class="modal-title-with-icon">
+          <div class="modal-icon-badge" style="background: rgba(239, 68, 68, 0.15); color: #ef4444;">
+            <i class="fa-solid fa-file-pdf"></i>
+          </div>
+          <div>
+            <h2 id="pdfViewerTitle">Order Document Viewer</h2>
+            <p id="pdfViewerSubtitle" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">Patna High Court Official Order</p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" id="closePdfModalBtn">&times;</button>
+      </div>
+      <div class="modal-body" style="flex: 1; padding: 0; background: #0b0f19;">
+        <iframe id="pdfViewerFrame" style="width: 100%; height: 100%; border: none;" src="about:blank"></iframe>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <span id="pdfViewerMeta" style="font-size: 0.85rem; color: var(--text-muted);"></span>
+        <button type="button" class="btn btn-secondary" id="dismissPdfModalBtn">Close Viewer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- LOAD APPLICATION SCRIPTS -->
+  <script src="../shared/cases_db.js?v=4"></script>
+  <script src="../shared/case_urls.js?v=2"></script>
+  <script>document.write('<script src="../file_tracking/assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
+  <script src="../shared/case_updates_data.js?v=1"></script>
+  <script src="../shared/db.js?v=4"></script>
+  <script src="script.js?v=1"></script>
+</body>
+</html>
