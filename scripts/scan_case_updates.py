@@ -1242,7 +1242,7 @@ def main():
     completed_count = 0
     success_count = 0
     error_count = 0
-    save_every = 1000 if len(cases_to_scan) > 1000 else 50
+    save_every = 2000 if len(cases_to_scan) > 1000 else 50
     quiet_progress = len(cases_to_scan) > 200
 
     def get_thread_session():
