@@ -273,8 +273,8 @@ body {
   min-width: 160px;
   padding-top: 20px;
 }
-.sig-name  { font-weight: 700; color: var(--navy); font-size: .95rem; }
-.sig-title { font-size: .85rem; color: var(--ink-lt); margin-top: 60px; }
+.sig-name  { font-weight: 400; color: var(--ink-lt); font-size: .85rem; }
+.sig-title { font-weight: 700; font-size: 1.08rem; color: var(--navy); margin-top: 60px; }
 
 /* ── Footer ─────────────────────────────────────────────── */
 .form-footer {
@@ -441,8 +441,8 @@ body {
   padding-top: 40pt;
 }
 
-.pr-sig-name  { font-weight: 700; font-size: 13pt; }
-.pr-sig-title { font-size: 11pt; color: #000; margin-top: 60pt; }
+.pr-sig-name  { font-weight: 400; font-size: 11pt; color: #000; }
+.pr-sig-title { font-weight: 700; font-size: 14.5pt; color: #000; margin-top: 60pt; }
 
 .pr-footer {
   text-align: left;
