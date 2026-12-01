@@ -121,11 +121,6 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {
       console.warn('Analytics API error:', e);
     }
-    if (!compliances || compliances.length === 0) {
-      try {
-        compliances = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
-      } catch(err){}
-    }
     // Update last synced time
     const syncEl = document.getElementById('lastSyncedTime');
     if (syncEl) syncEl.textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });

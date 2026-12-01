@@ -125,21 +125,61 @@ def save_snapshots(snapshots):
     with open(SNAPSHOTS_PATH, 'w', encoding='utf-8') as f:
         json.dump(snapshots, f, ensure_ascii=False, separators=(',', ':'))
 
-def fetch_supabase_extra_case_urls(existing_urls):
-    """Merge any newly saved case_status_url entries from Supabase case_records not yet in case_urls.js."""
-    merged = dict(existing_urls)
+def _get_supabase_config():
+    """Return (base_url, headers) parsed from shared/db.js, or (None, None)."""
+    db_js_path = os.path.join(SHARED_DIR, 'db.js')
+    if not os.path.exists(db_js_path):
+        return None, None
     try:
-        db_js_path = os.path.join(SHARED_DIR, 'db.js')
-        if not os.path.exists(db_js_path):
-            return merged
         db_js = open(db_js_path, 'r', encoding='utf-8').read()
         m_url = re.search(r"SUPA_URL\s*=\s*'([^']+)'", db_js)
         m_key = re.search(r"SUPA_KEY\s*=\s*'([^']+)'", db_js)
         if not (m_url and m_key):
-            return merged
+            return None, None
         hdr = {'apikey': m_key.group(1), 'Authorization': 'Bearer ' + m_key.group(1)}
+        return m_url.group(1), hdr
+    except Exception:
+        return None, None
+
+def _fetch_remote_compliances():
+    """Fetch compliance records from Supabase (compliances table, or notice_forms partition)."""
+    supa_url, hdr = _get_supabase_config()
+    if not supa_url:
+        return [], None
+    try:
+        r = requests.get(f"{supa_url}/rest/v1/compliances?select=*&limit=1000", headers=hdr, timeout=10)
+        if r.status_code == 200:
+            recs = []
+            for row in r.json():
+                item = dict(row.get('data_json') or {}) if isinstance(row.get('data_json'), dict) else {}
+                item.update({k: v for k, v in row.items() if k != 'data_json'})
+                recs.append((item, 'compliances', row.get('id')))
+            return recs, (supa_url, hdr)
+        if r.status_code == 404:
+            r2 = requests.get(
+                f"{supa_url}/rest/v1/notice_forms?caseNo=like.__PHC_COMPLIANCE__:*&select=id,created_at,caseNo,data&limit=1000",
+                headers=hdr,
+                timeout=10
+            )
+            if r2.status_code == 200:
+                recs = []
+                for row in r2.json():
+                    item = dict(row.get('data') or {}) if isinstance(row.get('data'), dict) else {}
+                    recs.append((item, 'notice_forms', row.get('id')))
+                return recs, (supa_url, hdr)
+    except Exception:
+        pass
+    return [], (supa_url, hdr)
+
+def fetch_supabase_extra_case_urls(existing_urls):
+    """Merge any newly saved case_status_url entries from Supabase case_records not yet in case_urls.js."""
+    merged = dict(existing_urls)
+    try:
+        supa_url, hdr = _get_supabase_config()
+        if not supa_url:
+            return merged
         r = requests.get(
-            f"{m_url.group(1)}/rest/v1/case_records?select=case_type,case_no,case_year,data_json&order=id.desc&limit=500",
+            f"{supa_url}/rest/v1/case_records?select=case_type,case_no,case_year,data_json&order=id.desc&limit=500",
             headers=hdr,
             timeout=10
         )
@@ -234,47 +274,67 @@ if (typeof module !== 'undefined' && module.exports) {{
 def prune_completed_compliances(shared_compliances_path=COMPLIANCES_JS_PATH):
     """
     15-Day Auto-Pruning Rule:
-    Reads court_portal/shared/compliances_data.js.
-    Removes any compliance record marked 'complied' where the completion date
-    is older than 15 days, keeping the remote dataset fast and lightweight.
+    Prunes compliance records marked 'complied' > 15 days ago both in remote Supabase
+    (compliances / notice_forms partition) and in court_portal/shared/compliances_data.js.
     """
+    now = datetime.now()
+    cutoff_days = 15
+    pruned_count = 0
+
+    def is_expired_complied(r):
+        if r.get('status') != 'complied':
+            return False
+        c_date_str = r.get('compliance_date') or r.get('completed_at')
+        if not c_date_str:
+            return False
+        try:
+            c_date = datetime.strptime(str(c_date_str).split('T')[0], '%Y-%m-%d')
+            return (now - c_date).total_seconds() > (cutoff_days * 86400)
+        except Exception:
+            return False
+
+    # 1. Remote Supabase pruning
+    remote_recs, supa_cfg = _fetch_remote_compliances()
+    if supa_cfg and supa_cfg[0]:
+        supa_url, hdr = supa_cfg
+        for rec, table_name, row_id in remote_recs:
+            if row_id is not None and is_expired_complied(rec):
+                try:
+                    del_r = requests.delete(f"{supa_url}/rest/v1/{table_name}?id=eq.{row_id}", headers=hdr, timeout=10)
+                    if del_r.status_code in (200, 204):
+                        pruned_count += 1
+                except Exception:
+                    pass
+
+    # 2. Legacy shared/compliances_data.js maintenance
     if not os.path.exists(shared_compliances_path):
-        return 0
+        return pruned_count
     try:
         with open(shared_compliances_path, 'r', encoding='utf-8') as f:
             content = f.read()
         m = re.search(r'const COMPLIANCES_DATA = (\[[\s\S]*?\]);', content)
         if not m:
-            return 0
+            return pruned_count
         records = json.loads(m.group(1))
     except Exception as e:
         print(f"Warning: could not parse compliances_data.js: {e}")
-        return 0
+        return pruned_count
 
-    now = datetime.now()
-    cutoff_days = 15
     kept = []
-    pruned_count = 0
+    file_pruned = 0
 
     for r in records:
-        if r.get('status') == 'complied':
-            c_date_str = r.get('compliance_date') or r.get('completed_at')
-            if c_date_str:
-                try:
-                    c_date = datetime.strptime(c_date_str.split('T')[0], '%Y-%m-%d')
-                    if (now - c_date).total_seconds() > (cutoff_days * 86400):
-                        pruned_count += 1
-                        continue
-                except Exception:
-                    pass
+        if is_expired_complied(r):
+            file_pruned += 1
+            pruned_count += 1
+            continue
         kept.append(r)
 
-    if pruned_count > 0:
+    if file_pruned > 0:
         header = """/* ============================================================
    PATNA HIGH COURT COMPLIANCE MASTER REPOSITORY
    Remote cloud-backed store for active time-bound court order
-   compliances. Automatically maintained by the daily cloud workflow.
-   Completed orders are pruned 15 days after completion to keep data light.
+   compliances (Supabase primary store + remote fallback).
    ============================================================ */
 
 const COMPLIANCES_DATA = """
@@ -289,9 +349,11 @@ if (typeof module !== 'undefined' && module.exports) {
 """
         with open(shared_compliances_path, 'w', encoding='utf-8') as f:
             f.write(header + json.dumps(kept, indent=2, ensure_ascii=False) + footer)
-        print(f"[Remote Compliance Maintenance] Pruned {pruned_count} completed order(s) older than 15 days. Remaining active: {len(kept)}")
+
+    if pruned_count > 0:
+        print(f"[Remote Compliance Maintenance] Pruned {pruned_count} completed order(s) older than 15 days.")
     else:
-        print(f"[Remote Compliance Maintenance] Checked {len(records)} compliance record(s). All completed records are within 15-day retention window.")
+        print(f"[Remote Compliance Maintenance] Checked {len(remote_recs) + len(records)} compliance record(s). All completed records are within 15-day retention window.")
     return pruned_count
 
 def parse_date_dmy(raw):
@@ -677,7 +739,12 @@ def load_priority_case_keys(existing_updates):
     for u in (existing_updates or []):
         add_key(u.get('case_key'))
 
-    # 2. Active compliances
+    # 2. Active remote compliances (Supabase + compliances_data.js)
+    remote_recs, _ = _fetch_remote_compliances()
+    for c, _, _ in remote_recs:
+        if c.get('status') != 'complied' and c.get('case_no') and c.get('case_year'):
+            add_key(f"{c['case_no']}/{c['case_year']}")
+
     if os.path.exists(COMPLIANCES_JS_PATH):
         try:
             content = open(COMPLIANCES_JS_PATH, 'r', encoding='utf-8').read()
@@ -691,26 +758,21 @@ def load_priority_case_keys(existing_updates):
 
     # 3. Recent Supabase cause_lists
     try:
-        db_js_path = os.path.join(SHARED_DIR, 'db.js')
-        if os.path.exists(db_js_path):
-            db_js = open(db_js_path, 'r', encoding='utf-8').read()
-            m_url = re.search(r"SUPA_URL\s*=\s*'([^']+)'", db_js)
-            m_key = re.search(r"SUPA_KEY\s*=\s*'([^']+)'", db_js)
-            if m_url and m_key:
-                hdr = {'apikey': m_key.group(1), 'Authorization': 'Bearer ' + m_key.group(1)}
-                r = requests.get(
-                    f"{m_url.group(1)}/rest/v1/cause_lists?select=date,cases&order=id.desc&limit=20",
-                    headers=hdr,
-                    timeout=10
-                )
-                if r.status_code == 200:
-                    for row in r.json():
-                        for c in (row.get('cases') or []):
-                            if isinstance(c, dict):
-                                cno = c.get('case_no') or ''
-                                nat = c.get('nature') or 'FA'
-                                if cno:
-                                    add_key(cno if '/' in cno and cno[:2].isalpha() else f"{nat}/{cno}")
+        supa_url, hdr = _get_supabase_config()
+        if supa_url:
+            r = requests.get(
+                f"{supa_url}/rest/v1/cause_lists?select=date,cases&order=id.desc&limit=20",
+                headers=hdr,
+                timeout=10
+            )
+            if r.status_code == 200:
+                for row in r.json():
+                    for c in (row.get('cases') or []):
+                        if isinstance(c, dict):
+                            cno = c.get('case_no') or ''
+                            nat = c.get('nature') or 'FA'
+                            if cno:
+                                add_key(cno if '/' in cno and cno[:2].isalpha() else f"{nat}/{cno}")
     except Exception:
         pass
 

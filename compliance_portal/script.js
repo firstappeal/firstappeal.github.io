@@ -195,21 +195,34 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/"/g, '&quot;');
   }
 
-  // ── Load Records ──────────────────────────────────────────
-  async function loadCompliances() {
-    try {
-      if (window.PortalDB) {
-        compliances = await window.PortalDB.getCompliances();
-      } else {
-        compliances = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
-      }
-    } catch (err) {
-      console.warn('Error loading compliances:', err);
-      compliances = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
-    }
-
+  // ── Load Records (100% Remote) ────────────────────────────
+  function updateSyncStatus(ok, label) {
+    const badge = document.getElementById('syncBadge');
     const syncEl = document.getElementById('lastSyncedTime');
-    if (syncEl) syncEl.textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    if (badge) {
+      badge.innerHTML = ok
+        ? `<i class="fa-solid fa-cloud-check" style="color:#22c55e;"></i> Remote Sync: <span id="lastSyncedTime">${esc(label || timeStr)}</span>`
+        : `<i class="fa-solid fa-triangle-exclamation" style="color:#ef4444;"></i> <span id="lastSyncedTime" style="color:#fca5a5;">${esc(label || 'Remote Sync Failed')}</span>`;
+    } else if (syncEl) {
+      syncEl.textContent = label || timeStr;
+    }
+  }
+
+  async function loadCompliances() {
+    try { localStorage.removeItem('phc_compliance_records'); } catch (e) {}
+    try {
+      if (!window.PortalDB || typeof window.PortalDB.getCompliances !== 'function') {
+        throw new Error('Remote database adapter (PortalDB) not available.');
+      }
+      compliances = await window.PortalDB.getCompliances();
+      updateSyncStatus(true);
+    } catch (err) {
+      console.error('Error loading remote compliances:', err);
+      compliances = [];
+      updateSyncStatus(false, 'Remote connection error');
+      alert('Unable to load compliance records from the remote database. Please check your internet connection and click Refresh.');
+    }
 
     render();
 
@@ -682,30 +695,41 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch(err){}
     }
 
-    if (id) {
-      if (window.PortalDB) {
-        await window.PortalDB.updateCompliance(id, payload);
-      }
-      const idx = compliances.findIndex(r => String(r.id) === String(id));
-      if (idx !== -1) compliances[idx] = { ...compliances[idx], ...payload };
-    } else {
-      payload.status = 'pending';
-      let created = null;
-      if (window.PortalDB) {
-        created = await window.PortalDB.insertCompliance(payload);
-      } else {
-        payload.id = 'comp_' + Date.now();
-        payload.created_at = new Date().toISOString();
-        created = payload;
-        const local = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
-        local.unshift(created);
-        localStorage.setItem('phc_compliance_records', JSON.stringify(local));
-      }
-      compliances.unshift(created || payload);
+    if (!window.PortalDB) {
+      alert('Remote database adapter is unavailable. Cannot save compliance record.');
+      return;
     }
 
-    closeAddEditModal();
-    render();
+    const submitBtn = complianceForm.querySelector('button[type="submit"]');
+    const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving…';
+    }
+
+    try {
+      if (id) {
+        const updated = await window.PortalDB.updateCompliance(id, payload);
+        const idx = compliances.findIndex(r => String(r.id) === String(id));
+        if (idx !== -1) compliances[idx] = { ...compliances[idx], ...(updated || payload) };
+      } else {
+        payload.status = 'pending';
+        const created = await window.PortalDB.insertCompliance(payload);
+        compliances.unshift(created || payload);
+      }
+      updateSyncStatus(true);
+      closeAddEditModal();
+      render();
+    } catch (err) {
+      console.error('Failed saving compliance remotely:', err);
+      updateSyncStatus(false, 'Save failed');
+      alert('Failed to save compliance record to remote database: ' + (err.message || 'Network error'));
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origBtnHtml;
+      }
+    }
   });
 
   // ── Mark as Complied Modal ────────────────────────────────
@@ -775,14 +799,35 @@ document.addEventListener('DOMContentLoaded', () => {
       compliance_remarks: cRemarks
     };
 
-    if (window.PortalDB) {
-      await window.PortalDB.updateCompliance(id, updates);
+    if (!window.PortalDB) {
+      alert('Remote database adapter is unavailable. Cannot update compliance record.');
+      return;
     }
-    const idx = compliances.findIndex(r => String(r.id) === String(id));
-    if (idx !== -1) compliances[idx] = { ...compliances[idx], ...updates };
 
-    closeMarkCompliedModal();
-    render();
+    const submitBtn = markCompliedForm.querySelector('button[type="submit"]');
+    const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving…';
+    }
+
+    try {
+      const updated = await window.PortalDB.updateCompliance(id, updates);
+      const idx = compliances.findIndex(r => String(r.id) === String(id));
+      if (idx !== -1) compliances[idx] = { ...compliances[idx], ...(updated || updates) };
+      updateSyncStatus(true);
+      closeMarkCompliedModal();
+      render();
+    } catch (err) {
+      console.error('Failed marking compliance remotely:', err);
+      updateSyncStatus(false, 'Update failed');
+      alert('Failed to update compliance status in remote database: ' + (err.message || 'Network error'));
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origBtnHtml;
+      }
+    }
   });
 
   // ── View Details Modal ────────────────────────────────────
@@ -891,11 +936,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const confirmMsg = `Are you sure you want to delete compliance order for Case No. ${record.case_no}/${record.case_year}?`;
     if (!confirm(confirmMsg)) return;
 
-    if (window.PortalDB) {
-      await window.PortalDB.deleteCompliance(id);
+    if (!window.PortalDB) {
+      alert('Remote database adapter is unavailable. Cannot delete record.');
+      return;
     }
-    compliances = compliances.filter(r => String(r.id) !== String(id));
-    render();
+
+    try {
+      await window.PortalDB.deleteCompliance(id);
+      compliances = compliances.filter(r => String(r.id) !== String(id));
+      updateSyncStatus(true);
+      render();
+    } catch (err) {
+      console.error('Failed deleting compliance remotely:', err);
+      updateSyncStatus(false, 'Delete failed');
+      alert('Failed to delete compliance record from remote database: ' + (err.message || 'Network error'));
+    }
   }
 
   // ── Search & Filter Listeners ─────────────────────────────
@@ -1010,7 +1065,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.removeChild(link);
   });
 
-  // ── Print Register ────────────────────────────────────────
+  // ── Print Register & Refresh ──────────────────────────────
+  const refreshBtn = document.getElementById('refreshCompliancesBtn');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => loadCompliances());
+  }
+
   document.getElementById('printRegisterBtn').addEventListener('click', () => {
     window.print();
   });

@@ -57,11 +57,21 @@
 
   // ── Low-level helpers ───────────────────────────────────────
 
+  const COMP_NOTICE_PREFIX = '__PHC_COMPLIANCE__:';
+
+  function isTableMissingError(err) {
+    const msg = String((err && err.message) || err || '');
+    return msg.includes('PGRST205') || msg.includes(' 404') || msg.includes(': 404');
+  }
+
   async function sbGet(table, params = '') {
     const r = await fetch(`${SUPA_URL}/rest/v1/${table}?order=id.desc${params ? '&' + params : ''}`, {
       headers: HEADERS
     });
-    if (!r.ok) throw new Error(`GET ${table} failed: ${r.status}`);
+    if (!r.ok) {
+      const errText = await r.text().catch(() => '');
+      throw new Error(`GET ${table} failed: ${r.status}${errText ? ' — ' + errText : ''}`);
+    }
     return r.json();
   }
 
@@ -98,7 +108,10 @@
       method: 'DELETE',
       headers: { ...HEADERS, 'Prefer': 'return=minimal' }
     });
-    if (!r.ok) throw new Error(`DELETE ${table} failed: ${r.status}`);
+    if (!r.ok) {
+      const errText = await r.text().catch(() => '');
+      throw new Error(`DELETE ${table} failed: ${r.status}${errText ? ' — ' + errText : ''}`);
+    }
     return true;
   }
 
@@ -292,7 +305,9 @@
     // ── NOTICE FORMS ─────────────────────────────────────────
     async getNoticeForms() {
       const rows = await sbGet('notice_forms', 'limit=500');
-      return rows.map(r => ({ ...(r.data || r.data_json || r), saved_at: r.created_at, id: r.id }));
+      return rows
+        .filter(r => !String(r.caseNo || '').startsWith(COMP_NOTICE_PREFIX))
+        .map(r => ({ ...(r.data || r.data_json || r), saved_at: r.created_at, id: r.id }));
     },
 
     async insertNoticeForm(body) {
@@ -390,12 +405,18 @@
 
       // Map safely resolving flattened or nested schemas
       const mapJson = rows => (rows || []).map(r => ({ ...(r.data_json || r.data || r), id: r.id, saved_at: r.created_at }));
-      const compliances = await this.getCompliances();
+      const pureNoticeRows = (noticeRows || []).filter(r => !String(r.caseNo || '').startsWith(COMP_NOTICE_PREFIX));
+      let compliances = [];
+      try {
+        compliances = await this.getCompliances();
+      } catch (e) {
+        console.warn('Analytics compliance fetch error:', e);
+      }
 
       return {
         status:              'success',
         lcr_calls:           mapJson(lcrRows),
-        notice_forms:        mapJson(noticeRows),
+        notice_forms:        mapJson(pureNoticeRows),
         direct_notices:      mapJson(directRows),
         cause_lists:         causeRows.map(r => ({ cases: r.cases || r.cases_json || [], saved_at: r.created_at })),
         file_tracking:       trackRows.length ? (trackRows[0].data || []) : [],
@@ -405,49 +426,50 @@
       };
     },
 
-    // ── COMPLIANCE RECORDS ───────────────────────────────────
+    // ── COMPLIANCE RECORDS (100% REMOTE) ─────────────────────
     async getCompliances() {
+      // Remove any legacy localStorage compliance cache so local stale records never leak into UI
+      try { localStorage.removeItem('phc_compliance_records'); } catch (e) {}
+
       let remote = [];
       try {
         const rows = await sbGet('compliances', 'limit=1000');
         remote = rows.map(r => ({ ...(r.data_json || r), id: r.id, created_at: r.created_at }));
       } catch (e) {
-        // offline or table does not exist
+        if (!isTableMissingError(e)) throw e;
+        // Fallback remote partition in existing live Supabase notice_forms table
+        const prefixLike = encodeURIComponent(COMP_NOTICE_PREFIX + '*');
+        const rows = await sbGet('notice_forms', `caseNo=like.${prefixLike}&limit=1000`);
+        remote = rows.map(r => {
+          const payload = (r.data && typeof r.data === 'object') ? r.data : {};
+          const resolvedId = payload.id || String(r.caseNo || '').slice(COMP_NOTICE_PREFIX.length) || String(r.id);
+          return {
+            ...payload,
+            id: resolvedId,
+            created_at: payload.created_at || r.created_at
+          };
+        });
       }
-      let local = [];
-      try {
-        local = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
-      } catch (e) { local = []; }
 
-      // Remote cloud baseline from COMPLIANCES_DATA
-      let staticCompliances = [];
-      if (typeof COMPLIANCES_DATA !== 'undefined' && Array.isArray(COMPLIANCES_DATA)) {
-        staticCompliances = COMPLIANCES_DATA;
-      }
+      // Include remote repo compliances only if non-empty
+      const staticCompliances = (typeof COMPLIANCES_DATA !== 'undefined' && Array.isArray(COMPLIANCES_DATA))
+        ? COMPLIANCES_DATA
+        : [];
 
       const map = new Map();
       staticCompliances.forEach(item => map.set(String(item.id), { ...item }));
-      local.forEach(item => {
-        const key = String(item.id);
-        const existing = map.get(key);
-        if (existing) {
-          // Preserve local completion/edits while pulling any updated remote metadata
-          map.set(key, { ...existing, ...item });
-        } else {
-          map.set(key, item);
-        }
-      });
       remote.forEach(item => {
         const key = String(item.id);
         const existing = map.get(key);
         map.set(key, existing ? { ...existing, ...item } : item);
       });
 
-      const merged = Array.from(map.values()).sort((a,b) => new Date(b.created_at || b.order_date || 0) - new Date(a.created_at || a.order_date || 0));
+      const merged = Array.from(map.values()).sort((a, b) => new Date(b.created_at || b.order_date || 0) - new Date(a.created_at || a.order_date || 0));
 
       // 15-DAY COMPLETED PRUNING RULE:
-      // Remove any compliance marked 'complied' more than 15 days ago so data remains permanently light
+      // Prune compliance records marked 'complied' > 15 days ago both from UI and remotely
       const now = new Date();
+      const expiredIds = [];
       const lightRecords = merged.filter(r => {
         if (r.status === 'complied') {
           const compDateStr = r.compliance_date || r.completed_at;
@@ -456,7 +478,8 @@
             if (!isNaN(compDate.getTime())) {
               const diffDays = (now - compDate) / (1000 * 60 * 60 * 24);
               if (diffDays > 15) {
-                return false; // Pruned after 15 days
+                expiredIds.push(r.id);
+                return false;
               }
             }
           }
@@ -464,27 +487,27 @@
         return true;
       });
 
-      try { localStorage.setItem('phc_compliance_records', JSON.stringify(lightRecords)); } catch(err){}
+      if (expiredIds.length > 0) {
+        Promise.allSettled(expiredIds.map(id => this.deleteCompliance(id))).catch(() => {});
+      }
+
       return lightRecords;
     },
 
     async insertCompliance(body) {
-      const id = body.id || ('comp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5));
+      try { localStorage.removeItem('phc_compliance_records'); } catch (e) {}
+      const id = body.id || ('comp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
       const record = {
         ...body,
         id: id,
         created_at: body.created_at || new Date().toISOString(),
         status: body.status || 'pending'
       };
-      try {
-        const local = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
-        local.unshift(record);
-        localStorage.setItem('phc_compliance_records', JSON.stringify(local));
-      } catch (e) { console.warn('Local storage compliance insert error:', e); }
 
       try {
-        await sbInsert('compliances', {
+        const inserted = await sbInsert('compliances', {
           id: record.id,
+          case_type: record.case_type || 'First Appeal',
           case_no: record.case_no || '',
           case_year: record.case_year || '',
           dealing_assistant: record.dealing_assistant || '',
@@ -494,53 +517,66 @@
           directions: record.directions || '',
           data_json: record
         });
+        const row = Array.isArray(inserted) ? inserted[0] : inserted;
+        return row ? ({ ...(row.data_json || row), id: row.id || record.id, created_at: row.created_at || record.created_at }) : record;
       } catch (e) {
-        // offline mode or supabase table missing
+        if (!isTableMissingError(e)) throw e;
+        await sbInsert('notice_forms', {
+          caseNo: COMP_NOTICE_PREFIX + record.id,
+          data: { ...record, __record_type: 'compliance' }
+        });
+        return record;
       }
-      return record;
     },
 
     async updateCompliance(id, updates) {
-      let updatedRecord = null;
-      try {
-        const local = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
-        const idx = local.findIndex(r => String(r.id) === String(id));
-        if (idx !== -1) {
-          const finalUpdates = { ...updates };
-          if (finalUpdates.status === 'complied') {
-            finalUpdates.compliance_date = finalUpdates.compliance_date || new Date().toISOString().split('T')[0];
-            finalUpdates.completed_at = finalUpdates.completed_at || new Date().toISOString();
-          }
-          local[idx] = { ...local[idx], ...finalUpdates, updated_at: new Date().toISOString() };
-          updatedRecord = local[idx];
-          localStorage.setItem('phc_compliance_records', JSON.stringify(local));
-        }
-      } catch (e) { console.warn('Local storage compliance update error:', e); }
+      try { localStorage.removeItem('phc_compliance_records'); } catch (e) {}
+      const nowIso = new Date().toISOString();
+      const finalUpdates = { ...updates, updated_at: nowIso };
+      if (finalUpdates.status === 'complied') {
+        finalUpdates.compliance_date = finalUpdates.compliance_date || nowIso.split('T')[0];
+        finalUpdates.completed_at = finalUpdates.completed_at || nowIso;
+      }
 
       try {
+        const existingRows = await sbGet('compliances', `id=eq.${encodeURIComponent(id)}&limit=1`);
+        const base = (existingRows.length > 0) ? (existingRows[0].data_json || existingRows[0]) : {};
+        const merged = { ...base, ...finalUpdates, id: String(id) };
         await sbUpdate('compliances', { id }, {
-          ...(updates.status ? { status: updates.status } : {}),
-          ...(updates.compliance_date ? { compliance_date: updates.compliance_date } : {}),
-          ...(updates.compliance_remarks ? { compliance_remarks: updates.compliance_remarks } : {}),
-          data_json: updatedRecord || updates
+          ...(finalUpdates.case_no !== undefined ? { case_no: finalUpdates.case_no } : {}),
+          ...(finalUpdates.case_year !== undefined ? { case_year: finalUpdates.case_year } : {}),
+          ...(finalUpdates.dealing_assistant !== undefined ? { dealing_assistant: finalUpdates.dealing_assistant } : {}),
+          ...(finalUpdates.order_date !== undefined ? { order_date: finalUpdates.order_date } : {}),
+          ...(finalUpdates.deadline !== undefined ? { deadline: finalUpdates.deadline } : {}),
+          ...(finalUpdates.directions !== undefined ? { directions: finalUpdates.directions } : {}),
+          ...(finalUpdates.status ? { status: finalUpdates.status } : {}),
+          data_json: merged
         });
+        return merged;
       } catch (e) {
-        // offline mode
+        if (!isTableMissingError(e)) throw e;
+        const targetKey = COMP_NOTICE_PREFIX + String(id);
+        const rows = await sbGet('notice_forms', `caseNo=eq.${encodeURIComponent(targetKey)}&limit=1`);
+        if (rows.length > 0) {
+          const row = rows[0];
+          const base = (row.data && typeof row.data === 'object') ? row.data : {};
+          const merged = { ...base, ...finalUpdates, id: String(id), __record_type: 'compliance' };
+          await sbUpdate('notice_forms', { id: row.id }, { data: merged });
+          return merged;
+        }
+        const created = { ...finalUpdates, id: String(id), created_at: nowIso, __record_type: 'compliance' };
+        await sbInsert('notice_forms', { caseNo: targetKey, data: created });
+        return created;
       }
-      return updatedRecord || { id, ...updates };
     },
 
     async deleteCompliance(id) {
-      try {
-        let local = JSON.parse(localStorage.getItem('phc_compliance_records') || '[]');
-        local = local.filter(r => String(r.id) !== String(id));
-        localStorage.setItem('phc_compliance_records', JSON.stringify(local));
-      } catch (e) { console.warn('Local storage compliance delete error:', e); }
-
+      try { localStorage.removeItem('phc_compliance_records'); } catch (e) {}
       try {
         await sbDelete('compliances', { id });
       } catch (e) {
-        // offline mode
+        if (!isTableMissingError(e)) throw e;
+        await sbDelete('notice_forms', { caseNo: COMP_NOTICE_PREFIX + String(id) });
       }
       return true;
     },
