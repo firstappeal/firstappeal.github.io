@@ -12,7 +12,7 @@
     }
     body { font-family: var(--font-ui); }
   </style>
-  <link rel="stylesheet" href="../shared/offline_icons.css">
+  <link rel="stylesheet" href="../shared/offline_icons.css?v=2">
   <link rel="stylesheet" href="style.css?v=8">
   <link rel="stylesheet" href="../shared/case_record_modal.css">
 </head>
@@ -31,6 +31,7 @@
       </div>
     </div>
     <div class="nav-actions">
+      <button type="button" class="btn btn-info" id="openDispatchTrackerBtn" title="Track overdue LCR Calls & Notice Returns">📋 Dispatch &amp; Returns</button>
       <button type="button" class="btn btn-info" id="viewCloudLcrBtn">📂 Load Saved LCRs</button>
       <button type="button" class="btn btn-success" id="saveToCloudBtn">💾 Save Record</button>
       <button type="button" class="btn btn-warning" id="issueReminderBtn" title="Fetch lower court records from master and open Reminder Letter">📨 Issue Reminder</button>
@@ -297,15 +298,52 @@
     </div>
   </div>
 
+  <!-- ── DISPATCH & RETURN TRACKER MODAL ─────────────────────── -->
+  <div id="dispatchTrackerModal" class="modal-overlay no-print" style="display:none;">
+    <div class="modal-card" style="width:940px;max-width:96vw;max-height:88vh;display:flex;flex-direction:column;">
+      <div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--border-slate);">
+        <div>
+          <h3 style="font-size:1.12rem;font-weight:700;color:var(--text-light);margin:0;">📋 Unified Dispatch &amp; Return-Date Tracker</h3>
+          <p style="font-size:0.78rem;color:var(--text-muted);margin:3px 0 0;">Track pending LCR requisitions, overdue notice return dates, and send 1-click reminders</p>
+        </div>
+        <button type="button" id="closeDispatchModal" style="background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;line-height:1;">&times;</button>
+      </div>
+      <div style="padding:12px 24px;border-bottom:1px solid var(--border-slate);display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;" id="dispatchTabs">
+          <button type="button" class="btn btn-primary dispatch-tab active" data-tab="lcr_pending">⏳ Pending LCRs (<span id="dtCountLcr">0</span>)</button>
+          <button type="button" class="btn btn-secondary dispatch-tab" data-tab="notice_pending">✉ Pending Notices (<span id="dtCountNotice">0</span>)</button>
+          <button type="button" class="btn btn-secondary dispatch-tab" data-tab="completed">✓ Received / Returned (<span id="dtCountDone">0</span>)</button>
+        </div>
+        <input type="text" id="dispatchSearch" placeholder="Filter case no / court / party…" style="background:var(--input-bg);border:1.5px solid var(--input-border);color:var(--text-light);padding:7px 12px;border-radius:8px;font-size:0.85rem;min-width:220px;">
+      </div>
+      <div style="overflow-y:auto;flex:1;">
+        <table style="width:100%;border-collapse:collapse;font-size:0.84rem;">
+          <thead style="position:sticky;top:0;background:var(--navy-dark);">
+            <tr>
+              <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-size:0.74rem;text-transform:uppercase;border-bottom:1px solid var(--border-slate);">Type &amp; Case</th>
+              <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-size:0.74rem;text-transform:uppercase;border-bottom:1px solid var(--border-slate);">Court / Recipient</th>
+              <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-size:0.74rem;text-transform:uppercase;border-bottom:1px solid var(--border-slate);">Dispatched / Due Date</th>
+              <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-size:0.74rem;text-transform:uppercase;border-bottom:1px solid var(--border-slate);">Status / Aging</th>
+              <th style="padding:10px 14px;text-align:center;color:var(--text-muted);font-size:0.74rem;text-transform:uppercase;border-bottom:1px solid var(--border-slate);">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="dispatchTrackerBody">
+            <tr><td colspan="5" style="padding:24px;text-align:center;color:var(--text-muted);">Loading dispatch records…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="padding:12px 24px;border-top:1px solid var(--border-slate);display:flex;align-items:center;justify-content:space-between;">
+        <span id="dispatchSummaryText" style="font-size:0.8rem;color:var(--text-muted);"></span>
+        <button type="button" id="closeDispatchModalBtn" class="btn btn-secondary">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Supabase DB Adapter (load first) -->
-  <script src="../shared/db.js?v=3"></script>
-  <script src="../shared/case_urls.js?v=1"></script>
-
-  <!-- Shared Case Record Sync Script -->
-  <script src="../shared/case_record_modal.js"></script>
-
-  <!-- Master Cases Database -->
-  <script src="../shared/cases_db.js?v=3"></script>
+  <script src="../shared/db.js?v=8"></script>
+  <script src="../shared/case_urls.js?v=2"></script>
+  <script src="../shared/cases_db.js?v=4"></script>
+  <script src="../shared/case_record_modal.js?v=3"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
        if (typeof CASES_DB !== 'undefined' && window.PortalDB) {
@@ -327,6 +365,6 @@
   </script>
 
   <!-- Application Logic -->
-  <script src="script.js"></script>
+  <script src="script.js?v=2"></script>
 </body>
 </html>

@@ -114,6 +114,88 @@ function showToast(msg) {
   toast._hideTimer = setTimeout(() => { toast.style.opacity = '0'; }, 3000);
 }
 
+let CASE_WARNING_FLAGS = new Map();
+
+function normalizeListingKey(raw) {
+  let c = String(raw || '').trim().toUpperCase().replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+  const m = c.match(/^(\d+)\/(\d{4})/);
+  return m ? `${m[1]}/${m[2]}` : c;
+}
+
+async function loadCaseWarningFlags() {
+  if (!window.PortalDB) return;
+  try {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const map = new Map();
+    const ensure = k => {
+      if (!map.has(k)) map.set(k, { overdueComp: false, pendingComp: false, defect: '', lcrPending: '', pendingIAs: '' });
+      return map.get(k);
+    };
+
+    const [comps, crRows] = await Promise.all([
+      window.PortalDB.getCompliances().catch(() => []),
+      window.PortalDB.getCaseRecords('case_no,case_year,data_json').catch(() => [])
+    ]);
+
+    (comps || []).forEach(c => {
+      if (c.status === 'complied' || !c.case_no || !c.case_year) return;
+      const entry = ensure(`${String(c.case_no).trim()}/${String(c.case_year).trim()}`);
+      const d = c.deadline ? new Date(c.deadline) : null;
+      if (d && !isNaN(d.getTime()) && d < today) {
+        entry.overdueComp = true;
+      } else {
+        entry.pendingComp = true;
+      }
+    });
+
+    (crRows || []).forEach(r => {
+      const dj = (r && typeof r.data_json === 'object' && r.data_json) ? r.data_json : {};
+      if (!r.case_no || !r.case_year) return;
+      const def = dj.defects_pending && dj.defects_pending !== 'None' ? dj.defects_pending : '';
+      const lcr = (dj.lcr_status === 'Not Called' || dj.lcr_status === 'Called' || dj.lcr_status === 'Part-LCR') ? dj.lcr_status : '';
+      const ias = dj.pending_ias || '';
+      if (def || lcr || ias) {
+        const entry = ensure(`${String(r.case_no).trim()}/${String(r.case_year).trim()}`);
+        if (def) entry.defect = def;
+        if (lcr) entry.lcrPending = lcr;
+        if (ias) entry.pendingIAs = ias;
+      }
+    });
+
+    CASE_WARNING_FLAGS = map;
+    document.querySelectorAll('#editorTableBody tr').forEach(tr => refreshRowWarnings(tr));
+  } catch (e) {
+    console.warn('Warning flags fetch skipped:', e);
+  }
+}
+
+function refreshRowWarnings(tr) {
+  if (!tr) return;
+  const box = tr.querySelector('.lf-warn-strip');
+  const caseInp = tr.querySelector('.case-no-field');
+  if (!box || !caseInp) return;
+  const key = normalizeListingKey(caseInp.value);
+  const f = CASE_WARNING_FLAGS.get(key);
+  if (!f) {
+    box.innerHTML = '';
+    box.style.display = 'none';
+    return;
+  }
+  const pills = [];
+  if (f.overdueComp) pills.push('<span class="lf-warn-pill red">Overdue Compliance</span>');
+  else if (f.pendingComp) pills.push('<span class="lf-warn-pill amber">Pending Compliance</span>');
+  if (f.defect) pills.push(`<span class="lf-warn-pill red">${f.defect.replace(/</g, '&lt;')}</span>`);
+  if (f.lcrPending) pills.push(`<span class="lf-warn-pill blue">LCR: ${f.lcrPending.replace(/</g, '&lt;')}</span>`);
+  if (pills.length) {
+    box.innerHTML = pills.join('');
+    box.style.display = 'flex';
+  } else {
+    box.innerHTML = '';
+    box.style.display = 'none';
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   // Pre-populate Header Date with current system date
   const now = new Date();
@@ -131,6 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   
   syncHeaders();
+  loadCaseWarningFlags();
   
   // Global click listener to close autocomplete dropdowns
   document.addEventListener('click', (e) => {
@@ -294,6 +377,7 @@ function addNewRow(data = {}) {
     <td class="autocomplete-cell">
       <input type="text" class="cell-input case-no-field" value="${caseNoVal}" placeholder="जैसे: 47/2024" autocomplete="off" />
       <div class="suggestions-list" style="display: none;"></div>
+      <div class="lf-warn-strip no-print" style="display:none;"></div>
     </td>
     <td>
       <input type="text" class="cell-input appellant-field" value="${appellantVal}" oninput="syncPrintTable()" />
@@ -348,21 +432,23 @@ function addNewRow(data = {}) {
   let activeIndex = -1;
   
   caseNoInput.addEventListener('input', () => {
-    // Auto-calculate judge if case number changed
-    if (true) {
+    // Auto-calculate judge if not manually overridden
+    if (!tr.dataset.manualJudge) {
       const heading = tr.querySelector('.heading-field').value;
       judgeSelect.value = evaluateJudge(heading, caseNoInput.value);
     }
-    
-    // Auto-populate Assistant if matches
+
+    // Auto-populate Assistant if matches (supports FA/3/1973 and 3/1973)
     const assistantInput = tr.querySelector('.assistant-field');
     const caseVal = caseNoInput.value.trim();
-    if (typeof ASSISTANTS_DB !== 'undefined' && ASSISTANTS_DB[caseVal]) {
-      assistantInput.value = ASSISTANTS_DB[caseVal];
+    const normKey = normalizeListingKey(caseVal);
+    if (typeof ASSISTANTS_DB !== 'undefined' && (ASSISTANTS_DB[caseVal] || ASSISTANTS_DB[normKey])) {
+      assistantInput.value = ASSISTANTS_DB[caseVal] || ASSISTANTS_DB[normKey];
     } else {
       assistantInput.value = '';
     }
-    
+
+    refreshRowWarnings(tr);
     syncPrintTable();
     
     const query = caseNoInput.value.trim().toUpperCase().replace(/\s+/g, '');
@@ -458,8 +544,8 @@ function addNewRow(data = {}) {
       appellantInput.value = caseData.appellant;
     }
     
-    // Recalculate judge
-    if (true) {
+    // Recalculate judge if not manually overridden
+    if (!tr.dataset.manualJudge) {
       const heading = tr.querySelector('.heading-field').value;
       judgeSelect.value = evaluateJudge(heading, displayVal);
     }
@@ -471,10 +557,12 @@ function addNewRow(data = {}) {
     } else {
       assistantInput.value = '';
     }
-    
+
+    refreshRowWarnings(tr);
     syncPrintTable(); // update print preview without re-ordering the editor
   }
-  
+
+  refreshRowWarnings(tr);
   reindexSerialNumbers();
 }
 
@@ -483,8 +571,8 @@ function handleHeadingChange(selectElem) {
   const tr = selectElem.closest('tr');
   const caseNo = tr.querySelector('.case-no-field').value;
   const judgeSelect = tr.querySelector('.judge-field');
-  
-  if (true) {
+
+  if (!tr.dataset.manualJudge) {
     judgeSelect.value = evaluateJudge(selectElem.value, caseNo);
   }
   syncPrintTable();
@@ -492,8 +580,8 @@ function handleHeadingChange(selectElem) {
 
 // ── Manual Judge Change Handler ───────────────────────────────────
 function handleJudgeManualChange(selectElem) {
-  // Mark as manually overridden
-  
+  const tr = selectElem.closest('tr');
+  if (tr) tr.dataset.manualJudge = '1';
   syncPrintTable();
 }
 

@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DA Workbench &amp; Morning Brief — Patna High Court</title>
+  <style>
+    :root {
+      --font-ui: 'Segoe UI', 'Ubuntu', 'Helvetica Neue', Arial, sans-serif;
+      --bg-dark: #0f172a;
+      --bg-card: #1e293b;
+      --border: #334155;
+      --text-main: #f8fafc;
+      --text-muted: #cbd5e1;
+      --blue: #3b82f6;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #8b5cf6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: var(--font-ui); background: var(--bg-dark); color: var(--text-main); min-height: 100vh; line-height: 1.5; }
+    .navbar {
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 0.95rem 1.75rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.9rem;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    .nav-left { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .back-link {
+      color: var(--text-main);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 0.45rem 0.85rem;
+      border-radius: 8px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .back-link:hover { background: rgba(255,255,255,0.16); }
+    .brand-title h1 { font-size: 1.2rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .brand-title p { font-size: 0.78rem; color: var(--text-muted); }
+    .nav-actions { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+    .da-select {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1.5px solid #475569;
+      padding: 0.5rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      min-width: 220px;
+    }
+    .btn {
+      padding: 0.52rem 0.95rem;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      color: #fff;
+      transition: all 0.2s;
+    }
+    .btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn-primary { background: var(--blue); }
+    .btn-success { background: #059669; }
+    .btn-secondary { background: rgba(255,255,255,0.08); border: 1px solid var(--border); color: var(--text-main); }
+
+    .main { max-width: 1400px; margin: 0 auto; padding: 1.5rem 1.75rem 3rem; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 1.1rem 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .kpi-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+    }
+    .kpi-val { font-size: 1.6rem; font-weight: 700; line-height: 1.15; }
+    .kpi-lbl { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
+
+    .desk-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+      gap: 1.25rem;
+    }
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-header {
+      padding: 0.95rem 1.2rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(15, 23, 42, 0.45);
+    }
+    .panel-header h2 { font-size: 1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .panel-link { font-size: 0.78rem; color: #93c5fd; text-decoration: none; font-weight: 600; }
+    .panel-link:hover { text-decoration: underline; }
+    .panel-body { padding: 0.85rem 1.1rem; max-height: 400px; overflow-y: auto; }
+    .desk-item {
+      padding: 0.75rem 0.85rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.55);
+      margin-bottom: 0.65rem;
+    }
+    .desk-item:last-child { margin-bottom: 0; }
+    .desk-item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+    .case-link { color: #60a5fa; text-decoration: none; font-weight: 700; font-size: 0.92rem; }
+    .case-link:hover { text-decoration: underline; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .pill-red    { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    .pill-amber  { background: rgba(245,158,11,0.18); color: #fcd34d; border: 1px solid rgba(245,158,11,0.4); }
+    .pill-blue   { background: rgba(59,130,246,0.18); color: #93c5fd; border: 1px solid rgba(59,130,246,0.4); }
+    .pill-purple { background: rgba(139,92,246,0.18); color: #c4b5fd; border: 1px solid rgba(139,92,246,0.4); }
+    .desk-sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 4px; }
+    .empty-txt { text-align: center; padding: 2rem 1rem; color: var(--text-muted); font-size: 0.88rem; }
+
+    @media (max-width: 720px) {
+      .desk-grid { grid-template-columns: 1fr; }
+      .main { padding: 1rem; }
+      .navbar { padding: 0.85rem 1rem; }
+    }
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .no-print { display: none !important; }
+      .panel { border: 1px solid #888 !important; background: #fff !important; break-inside: avoid; }
+      .panel-header { background: #f1f5f9 !important; color: #000 !important; }
+      .panel-body { max-height: none !important; overflow: visible !important; }
+      .desk-item { background: #fff !important; border: 1px solid #ccc !important; color: #000 !important; }
+      .desk-sub, .case-link { color: #000 !important; }
+      .pill { border: 1px solid #666 !important; color: #000 !important; background: transparent !important; }
+    }
+  </style>
+  <link rel="stylesheet" href="../shared/offline_icons.css?v=2">
+</head>
+<body>
+  <header class="navbar no-print">
+    <div class="nav-left">
+      <a href="../index.html" class="back-link"><i class="fa-solid fa-arrow-left"></i> Dashboard</a>
+      <div class="brand-title">
+        <h1><i class="fa-solid fa-user-tie" style="color:#60a5fa;"></i> DA Workbench &amp; Morning Brief</h1>
+        <p>Daily causelist, compliances, case updates &amp; file movements on one desk</p>
+      </div>
+    </div>
+    <div class="nav-actions">
+      <select id="daSelect" class="da-select" aria-label="Select Dealing Assistant">
+        <option value="">All Assistants (Section Overview)</option>
+      </select>
+      <button type="button" id="refreshDeskBtn" class="btn btn-secondary"><i class="fa-solid fa-rotate"></i> Refresh</button>
+      <button type="button" id="copyBriefBtn" class="btn btn-success"><i class="fa-solid fa-clipboard-check"></i> Copy Morning Brief</button>
+      <a href="../lcr_call/index.html?tracker=1" class="btn btn-secondary"><i class="fa-solid fa-clock-rotate-left"></i> LCR/Notice Returns</a>
+      <button type="button" onclick="window.print()" class="btn btn-primary"><i class="fa-solid fa-print"></i> Print Desk</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-icon" style="background:rgba(245,158,11,0.18);color:#fbbf24;"><i class="fa-solid fa-triangle-exclamation"></i></div>
+        <div>
+          <div class="kpi-val" id="kpiComp">0</div>
+          <div class="kpi-lbl">Pending Compliances (<span id="kpiOverdueComp">0</span> Overdue)</div>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon" style="background:rgba(59,130,246,0.18);color:#60a5fa;"><i class="fa-solid fa-list"></i></div>
+        <div>
+          <div class="kpi-val" id="kpiCauselist">0</div>
+          <div class="kpi-lbl">Cases in Latest Causelist (<span id="kpiClDate">—</span>)</div>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon" style="background:rgba(139,92,246,0.18);color:#c4b5fd;"><i class="fa-solid fa-satellite-dish"></i></div>
+        <div>
+          <div class="kpi-val" id="kpiUpdates">0</div>
+          <div class="kpi-lbl">Recent Case Updates / Orders</div>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon" style="background:rgba(239,68,68,0.18);color:#fca5a5;"><i class="fa-solid fa-folder-open"></i></div>
+        <div>
+          <div class="kpi-val" id="kpiFilesOut">0</div>
+          <div class="kpi-lbl">Physical Files Out (<span id="kpiFilesAging">0</span> &gt;7d)</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="desk-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <h2><i class="fa-solid fa-clipboard-check" style="color:#fbbf24;"></i> Pending &amp; Overdue Compliances</h2>
+          <a id="linkCompliances" href="../compliance_portal/index.html" class="panel-link">Open Portal <i class="fa-solid fa-arrow-right"></i></a>
+        </div>
+        <div class="panel-body" id="panelCompliances"><div class="empty-txt">Loading…</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2><i class="fa-solid fa-gavel" style="color:#60a5fa;"></i> Latest Printed Causelist Cases</h2>
+          <a href="../causelist_records/index.html" class="panel-link">All Causelists <i class="fa-solid fa-arrow-right"></i></a>
+        </div>
+        <div class="panel-body" id="panelCauselist"><div class="empty-txt">Loading…</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2><i class="fa-solid fa-satellite-dish" style="color:#c4b5fd;"></i> New Case Updates &amp; Court Orders</h2>
+          <a id="linkCaseUpdates" href="../case_updates/index.html" class="panel-link">Open Updates <i class="fa-solid fa-arrow-right"></i></a>
+        </div>
+        <div class="panel-body" id="panelUpdates"><div class="empty-txt">Loading…</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2><i class="fa-solid fa-folder-tree" style="color:#fca5a5;"></i> Physical Files Currently Out</h2>
+          <a href="../file_tracking/index.html" class="panel-link">File Tracker <i class="fa-solid fa-arrow-right"></i></a>
+        </div>
+        <div class="panel-body" id="panelFiles"><div class="empty-txt">Loading…</div></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../shared/cases_db.js?v=4"></script>
+  <script src="../shared/case_urls.js?v=2"></script>
+  <script>document.write('<script src="../shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
+  <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
+  <script>document.write('<script src="../file_tracking/assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
+  <script src="../shared/db.js?v=8"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const daSelect = document.getElementById('daSelect');
+      let state = { compliances: [], updates: [], causelists: [], files: [], latestCl: null, latestClDate: '—' };
+
+      function esc(str) {
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      }
+
+      function normalizeKey(raw, yr) {
+        let c = String(raw || '').trim().toUpperCase().replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+        if (c.includes('/')) {
+          const p = c.split('/');
+          return p.length >= 2 ? `${p[0]}/${p[1]}` : c;
+        }
+        return yr ? `${c}/${yr}` : c;
+      }
+
+      function getAssistantFor(caseNo, caseYear) {
+        if (typeof ASSISTANTS_DB === 'undefined') return '';
+        const norm = normalizeKey(caseNo, caseYear);
+        return ASSISTANTS_DB[norm] || ASSISTANTS_DB[`FA/${norm}`] || '';
+      }
+
+      function safeStatusUrl(cType, cNo, cYr) {
+        const raw = typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl(cType || 'FA', cNo, cYr) : 'https://patnahighcourt.gov.in/';
+        return /^https?:\/\//i.test(raw) ? raw : 'https://patnahighcourt.gov.in/';
+      }
+
+      function populateAssistants() {
+        const names = new Set();
+        if (typeof ASSISTANTS_DB !== 'undefined') {
+          Object.values(ASSISTANTS_DB).forEach(n => {
+            if (n && typeof n === 'string' && n.trim() && !n.includes('/')) names.add(n.trim());
+          });
+        }
+        Array.from(names).sort((a, b) => a.localeCompare(b)).forEach(name => {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          daSelect.appendChild(opt);
+        });
+
+        const params = new URLSearchParams(window.location.search);
+        const paramDa = params.get('da') || localStorage.getItem('phc_workbench_da') || '';
+        if (paramDa && Array.from(daSelect.options).some(o => o.value === paramDa)) {
+          daSelect.value = paramDa;
+        }
+      }
+
+      async function loadDeskData() {
+        if (!window.PortalDB) return;
+        const [comps, updates, cls, files] = await Promise.all([
+          window.PortalDB.getCompliances().catch(() => []),
+          window.PortalDB.getCaseUpdates().catch(() => []),
+          window.PortalDB.getCauseLists().catch(() => []),
+          window.PortalDB.getFileTracking().catch(() => [])
+        ]);
+
+        const scraped = (cls || []).filter(l => !(l.header && l.header.head_court));
+        const latest = scraped.length > 0 ? scraped[0] : null;
+        state = {
+          compliances: comps || [],
+          updates: updates || [],
+          causelists: scraped,
+          files: files || [],
+          latestCl: latest,
+          latestClDate: latest ? (latest.date || (latest.header && latest.header.date) || 'Latest') : '—'
+        };
+        renderDesk();
+      }
+
+      function matchesDa(daField, caseNo, caseYear, targetDa) {
+        if (!targetDa) return true;
+        const resolved = (daField || '').trim() || getAssistantFor(caseNo, caseYear);
+        return resolved.toLowerCase().includes(targetDa.toLowerCase());
+      }
+
+      function renderDesk() {
+        const da = daSelect.value.trim();
+        try { localStorage.setItem('phc_workbench_da', da); } catch (e) {}
+
+        const compLink = document.getElementById('linkCompliances');
+        const updLink = document.getElementById('linkCaseUpdates');
+        if (compLink) compLink.href = da ? `../compliance_portal/index.html?da=${encodeURIComponent(da)}&status=pending` : '../compliance_portal/index.html';
+        if (updLink) updLink.href = da ? `../case_updates/index.html?assistant=${encodeURIComponent(da)}` : '../case_updates/index.html';
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        // 1. Compliances
+        const pendingComps = state.compliances.filter(c => c.status !== 'complied' && matchesDa(c.dealing_assistant, c.case_no, c.case_year, da));
+        let overdueCount = 0;
+        const compHtml = pendingComps.map(c => {
+          const d = c.deadline ? new Date(c.deadline) : null;
+          const isOver = d && !isNaN(d.getTime()) && d < today;
+          if (isOver) overdueCount++;
+          const stUrl = safeStatusUrl(c.case_type, c.case_no, c.case_year);
+          return `<div class="desk-item">
+            <div class="desk-item-top">
+              <a class="case-link" href="${esc(stUrl)}" target="_blank" rel="noopener noreferrer">${esc(c.case_type || 'FA')} ${esc(c.case_no)}/${esc(c.case_year)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+              <span class="pill ${isOver ? 'pill-red' : 'pill-amber'}">${isOver ? 'Overdue' : 'Due'} ${esc(c.deadline || '—')}</span>
+            </div>
+            <div class="desk-sub"><strong>${esc(c.dealing_assistant || getAssistantFor(c.case_no, c.case_year) || 'Unassigned')}</strong> • ${esc((c.directions || '').slice(0, 130))}</div>
+          </div>`;
+        }).join('');
+        document.getElementById('kpiComp').textContent = pendingComps.length;
+        document.getElementById('kpiOverdueComp').textContent = overdueCount;
+        document.getElementById('panelCompliances').innerHTML = compHtml || '<div class="empty-txt">No pending compliances for this selection.</div>';
+
+        // 2. Causelist Cases
+        const clCases = (state.latestCl && Array.isArray(state.latestCl.cases))
+          ? state.latestCl.cases.filter(c => matchesDa(c.dealing_assistant, c.case_no, c.case_year, da))
+          : [];
+        document.getElementById('kpiCauselist').textContent = clCases.length;
+        document.getElementById('kpiClDate').textContent = state.latestClDate;
+        const clHtml = clCases.map(c => {
+          const norm = normalizeKey(c.case_no, c.case_year).split('/');
+          const stUrl = safeStatusUrl('FA', norm[0] || c.case_no, norm[1] || c.case_year);
+          const daName = (c.dealing_assistant || '').trim() || getAssistantFor(c.case_no, c.case_year) || 'Unassigned';
+          return `<div class="desk-item">
+            <div class="desk-item-top">
+              <a class="case-link" href="${esc(stUrl)}" target="_blank" rel="noopener noreferrer">${esc(c.case_no)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+              <span class="pill pill-blue">${esc(daName)}</span>
+            </div>
+            <div class="desk-sub">${esc(c.judge || 'Patna High Court Bench')}</div>
+          </div>`;
+        }).join('');
+        document.getElementById('panelCauselist').innerHTML = clHtml || '<div class="empty-txt">No cases printed in the latest causelist for this selection.</div>';
+
+        // 3. Case Updates
+        const daUpdates = state.updates.filter(u => matchesDa(u.dealing_assistant, u.case_no, u.case_year, da));
+        document.getElementById('kpiUpdates').textContent = daUpdates.length;
+        const updHtml = daUpdates.slice(0, 30).map(u => {
+          const stUrl = safeStatusUrl(u.case_type, u.case_no, u.case_year);
+          return `<div class="desk-item">
+            <div class="desk-item-top">
+              <a class="case-link" href="${esc(stUrl)}" target="_blank" rel="noopener noreferrer">${esc(u.case_key || `${u.case_no}/${u.case_year}`)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+              <span class="pill ${u.has_directions ? 'pill-amber' : 'pill-purple'}">${esc(u.title || u.update_type)}</span>
+            </div>
+            <div class="desk-sub"><strong>${esc(u.dealing_assistant || getAssistantFor(u.case_no, u.case_year) || 'Unassigned')}</strong> • ${esc((u.gemini_summary || u.details || '').slice(0, 140))}</div>
+          </div>`;
+        }).join('');
+        document.getElementById('panelUpdates').innerHTML = updHtml || '<div class="empty-txt">No new case updates for this selection.</div>';
+
+        // 4. Physical Files Out
+        const outFiles = state.files.filter(f => f.status === 'out' && matchesDa(f.assistant, f.caseNo, null, da));
+        let agingCount = 0;
+        const filesHtml = outFiles.map(f => {
+          const dt = f.date ? new Date(f.date) : null;
+          const daysOut = (dt && !isNaN(dt.getTime())) ? Math.max(0, Math.floor((today - dt) / 86400000)) : 0;
+          if (daysOut > 7) agingCount++;
+          const parts = normalizeKey(f.caseNo, null).split('/');
+          const stUrl = safeStatusUrl('FA', parts[0] || '', parts[1] || '');
+          return `<div class="desk-item">
+            <div class="desk-item-top">
+              <a class="case-link" href="${esc(stUrl)}" target="_blank" rel="noopener noreferrer">${esc(f.caseNo)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+              <span class="pill ${daysOut > 7 ? 'pill-red' : 'pill-amber'}">${esc(f.destination)} (${daysOut}d out)</span>
+            </div>
+            <div class="desk-sub"><strong>${esc(f.assistant || getAssistantFor(f.caseNo, null) || 'Unassigned')}</strong> • Sent: ${esc(f.date || '—')} ${f.remarks ? '• ' + esc(f.remarks) : ''}</div>
+          </div>`;
+        }).join('');
+        document.getElementById('kpiFilesOut').textContent = outFiles.length;
+        document.getElementById('kpiFilesAging').textContent = agingCount;
+        document.getElementById('panelFiles').innerHTML = filesHtml || '<div class="empty-txt">No physical files currently marked out.</div>';
+      }
+
+      document.getElementById('copyBriefBtn').addEventListener('click', async () => {
+        const da = daSelect.value.trim() || 'All Assistants (Section Brief)';
+        const compCount = document.getElementById('kpiComp').textContent;
+        const overCount = document.getElementById('kpiOverdueComp').textContent;
+        const clCount = document.getElementById('kpiCauselist').textContent;
+        const clDate = document.getElementById('kpiClDate').textContent;
+        const updCount = document.getElementById('kpiUpdates').textContent;
+        const outCount = document.getElementById('kpiFilesOut').textContent;
+        const agingCount = document.getElementById('kpiFilesAging').textContent;
+
+        const brief = [
+          `PATNA HIGH COURT — FIRST APPEAL MORNING BRIEF (${new Date().toLocaleDateString('en-IN')})`,
+          `Desk: ${da}`,
+          `• Pending Compliances: ${compCount} (${overCount} Overdue)`,
+          `• Latest Causelist (${clDate}): ${clCount} Case(s)`,
+          `• New Case Updates / Orders: ${updCount}`,
+          `• Physical Files Out: ${outCount} (${agingCount} out > 7 days)`
+        ].join('\n');
+
+        try {
+          await navigator.clipboard.writeText(brief);
+          const btn = document.getElementById('copyBriefBtn');
+          const orig = btn.innerHTML;
+          btn.innerHTML = '<i class="fa-solid fa-check"></i> Copied Brief!';
+          setTimeout(() => { btn.innerHTML = orig; }, 2200);
+        } catch (e) {
+          alert(brief);
+        }
+      });
+
+      daSelect.addEventListener('change', renderDesk);
+      document.getElementById('refreshDeskBtn').addEventListener('click', loadDeskData);
+
+      populateAssistants();
+      loadDeskData();
+    });
+  </script>
+</body>
+</html>

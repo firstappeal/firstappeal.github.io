@@ -677,10 +677,14 @@ document.addEventListener('DOMContentLoaded', () => {
         p.textContent = text;
         bodyEl.appendChild(p);
         // Move cursor to end of the new paragraph
-        const range = document.createRange();
-        range.selectNodeContents(p);
-        range.collapse(false);
-        sel.addRange(range);
+        const sel = window.getSelection();
+        if (sel) {
+          const range = document.createRange();
+          range.selectNodeContents(p);
+          range.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
       }
     });
 

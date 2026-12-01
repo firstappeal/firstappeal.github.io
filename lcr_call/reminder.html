@@ -311,10 +311,10 @@
       document.getElementById('p_rem_to_title').textContent   = getVal('rem_to_title',   'District and Sessions Judge');
       document.getElementById('p_rem_to_address').textContent = getVal('rem_to_address', 'Patna');
 
-      const versusStr = (app && resp) ? ` (${app} Vs ${resp})` : '';
+      const versusStr = (app && resp) ? ` (${esc(app)} Vs ${esc(resp)})` : '';
       document.getElementById('p_rem_subject_text').innerHTML =
         `REMINDER regarding non-receipt of Lower Court Records (L.C.R.) in connection with ` +
-        `<strong>${caseType} No. ${caseNo} of ${caseYear}</strong>${versusStr}.`;
+        `<strong>${esc(caseType)} No. ${esc(caseNo)} of ${esc(caseYear)}</strong>${versusStr}.`;
 
       document.getElementById('p_rem_case_title').textContent = `${caseType} No. ${caseNo} of ${caseYear}`;
       document.getElementById('p_rem_arising').textContent    = arising;
@@ -337,13 +337,15 @@
         // Always use Roman numeral format — one entry per line
         const parts = refs.map((r, i) => {
           const roman   = ROMAN[i] || (i + 1);
-          const memoStr = r.memo ? `Memo No. <strong>${r.memo}</strong>` : '';
-          const dateStr = r.date ? ` dated <strong>${r.date}</strong>` : '';
+          const memoStr = r.memo ? `Memo No. <strong>${esc(r.memo)}</strong>` : '';
+          const dateStr = r.date ? ` dated <strong>${esc(r.date)}</strong>` : '';
           return `(${roman}) ${memoStr}${dateStr}`;
         });
         refsEl.innerHTML = parts.join('<br>');
       }
     }
+
+    let fetchedLcMeta = { lc_case_no: '', lc_case_year: '' };
 
     /* ── Print / Save ────────────────────────────────── */
     function printReminder() {
@@ -357,6 +359,8 @@
         lc_court:     document.getElementById('rem_court_of_the')?.value ||
                       document.getElementById('rem_to_title')?.value   || '',
         lc_case_type: document.getElementById('rem_arising_out_of')?.value || '',
+        lc_case_no:   fetchedLcMeta.lc_case_no || '',
+        lc_case_year: fetchedLcMeta.lc_case_year || '',
       };
 
       const doPrint    = () => window.print();
@@ -409,11 +413,9 @@
             }
 
 
-            // -- LC case no / year for reference (populate appeal_from_* shadow fields) --
-            const lcNoField   = document.getElementById('rem_lc_case_no');
-            const lcYearField = document.getElementById('rem_lc_case_year');
-            if (lcNoField   && match.lc_case_no   && (forceOverwrite || !lcNoField.value.trim()))   lcNoField.value   = match.lc_case_no;
-            if (lcYearField && match.lc_case_year && (forceOverwrite || !lcYearField.value.trim())) lcYearField.value = match.lc_case_year;
+            // -- Preserve LC case no / year for master record sync --
+            if (match.lc_case_no)   fetchedLcMeta.lc_case_no   = match.lc_case_no;
+            if (match.lc_case_year) fetchedLcMeta.lc_case_year = match.lc_case_year;
 
             // -- Appellant / Respondent ----------------------------------------
             const appField  = document.getElementById('rem_appellant');
@@ -510,7 +512,8 @@
       syncReminderFields();
     });
   </script>
+  <script src="../shared/db.js?v=8"></script>
+  <script src="../shared/case_urls.js?v=2"></script>
   <script src="../shared/case_record_modal.js?v=3"></script>
-  <script src="../shared/db.js?v=3"></script>
   </body>
 </html>

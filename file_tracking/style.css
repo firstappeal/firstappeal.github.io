@@ -551,4 +551,16 @@ tr.row-danger {
         background: transparent !important;
         color: #000 !important;
     }
+
+    body.printing-challan .challan-only {
+        display: block !important;
+    }
+    body.printing-challan th.challan-only,
+    body.printing-challan td.challan-only {
+        display: table-cell !important;
+    }
+    body.printing-challan .analytics-grid,
+    body.printing-challan .card-header {
+        display: none !important;
+    }
 }

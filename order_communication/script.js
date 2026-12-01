@@ -486,6 +486,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let allRecords = [];
 
+  function esc(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function fmtNoticeDate(str) {
     if (!str) return '—';
     try { return new Date(str).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' }); }
@@ -514,13 +523,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const d = r.data || r;
       const caseLabel = `${d.in_appeal_type || 'FA'} No. ${d.in_case_no || '—'} / ${d.in_case_year || '—'}`;
       const saved = fmtNoticeDate(r.saved_at || r.created_at);
-      return `<tr data-id="${r.id}" style="border-bottom:1px solid rgba(51,65,85,0.5);transition:background 0.15s;">
-        <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="loadRecord('${r.id}')">${caseLabel}</td>
-        <td style="padding:10px 14px;color:#f8fafc;cursor:pointer;" onclick="loadRecord('${r.id}')">${d.in_appellant || '—'}</td>
-        <td style="padding:10px 14px;color:#94a3b8;cursor:pointer;" onclick="loadRecord('${r.id}')">${d.in_respondent || '—'}</td>
-        <td style="padding:10px 14px;color:#94a3b8;white-space:nowrap;cursor:pointer;" onclick="loadRecord('${r.id}')">${saved}</td>
+      const rid = esc(String(r.id));
+      return `<tr data-id="${rid}" style="border-bottom:1px solid rgba(51,65,85,0.5);transition:background 0.15s;">
+        <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="loadRecord('${rid}')">${esc(caseLabel)}</td>
+        <td style="padding:10px 14px;color:#f8fafc;cursor:pointer;" onclick="loadRecord('${rid}')">${esc(d.in_appellant || '—')}</td>
+        <td style="padding:10px 14px;color:#94a3b8;cursor:pointer;" onclick="loadRecord('${rid}')">${esc(d.in_respondent || '—')}</td>
+        <td style="padding:10px 14px;color:#94a3b8;white-space:nowrap;cursor:pointer;" onclick="loadRecord('${rid}')">${esc(saved)}</td>
         <td style="padding:6px 10px;text-align:center;">
-          <button onclick="deleteRecord('${r.id}')" title="Delete record" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;transition:background 0.2s;">🗑 Delete</button>
+          <button onclick="deleteRecord('${rid}')" title="Delete record" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;transition:background 0.2s;">🗑 Delete</button>
         </td>
       </tr>`;
     }).join('');
@@ -562,13 +572,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!noticesModalEl) return;
     noticesModalEl.style.display = 'flex';
 
-    if (allRecords.length === 0) {
-      try {
-        allRecords = window.PortalDB ? await window.PortalDB.getOrderCommunications() : [];
-      } catch(e) {
-        console.error('Failed to fetch records:', e);
-        allRecords = [];
-      }
+    try {
+      allRecords = window.PortalDB ? await window.PortalDB.getOrderCommunications() : [];
+    } catch(e) {
+      console.error('Failed to fetch records:', e);
+      allRecords = [];
     }
     if (noticesModalSearch) noticesModalSearch.value = '';
     renderNoticesModal('');

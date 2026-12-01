@@ -58,10 +58,60 @@
   // ── Low-level helpers ───────────────────────────────────────
 
   const COMP_NOTICE_PREFIX = '__PHC_COMPLIANCE__:';
+  const ORDER_COMM_PREFIX = '__PHC_ORDER_COMM__:';
+  const CASE_UPD_PREFIX = '__PHC_CASE_UPDATE__:';
+  const DISPATCH_STATUS_PREFIX = '__PHC_DISPATCH_STATUS__:';
 
   function isTableMissingError(err) {
     const msg = String((err && err.message) || err || '');
     return msg.includes('PGRST205') || msg.includes(' 404') || msg.includes(': 404');
+  }
+
+  function isColumnMissingError(err) {
+    const msg = String((err && err.message) || err || '');
+    return msg.includes('PGRST204') || msg.includes('42703') || msg.includes(' 400') || msg.includes('- 400');
+  }
+
+  async function sbPartitionGetAll(prefix, limit = 1000) {
+    const prefixLike = encodeURIComponent(prefix + '*');
+    const rows = await sbGet('notice_forms', `caseNo=like.${prefixLike}&limit=${limit}`);
+    return rows.map(r => {
+      const payload = (r.data && typeof r.data === 'object') ? r.data : {};
+      const resolvedId = payload.id || String(r.caseNo || '').slice(prefix.length) || String(r.id);
+      return {
+        ...payload,
+        id: resolvedId,
+        created_at: payload.created_at || r.created_at,
+        saved_at: payload.saved_at || payload.created_at || r.created_at
+      };
+    });
+  }
+
+  async function sbPartitionInsert(prefix, id, record) {
+    return sbInsert('notice_forms', {
+      caseNo: prefix + String(id),
+      data: { ...record, id: String(id), __partition: prefix }
+    });
+  }
+
+  async function sbPartitionUpsert(prefix, id, updates) {
+    const nowIso = new Date().toISOString();
+    const targetKey = prefix + String(id);
+    const rows = await sbGet('notice_forms', `caseNo=eq.${encodeURIComponent(targetKey)}&limit=1`);
+    if (rows.length > 0) {
+      const row = rows[0];
+      const base = (row.data && typeof row.data === 'object') ? row.data : {};
+      const merged = { ...base, ...updates, id: String(id), updated_at: nowIso, __partition: prefix };
+      await sbUpdate('notice_forms', { id: row.id }, { data: merged });
+      return merged;
+    }
+    const created = { ...updates, id: String(id), created_at: nowIso, updated_at: nowIso, __partition: prefix };
+    await sbInsert('notice_forms', { caseNo: targetKey, data: created });
+    return created;
+  }
+
+  async function sbPartitionDelete(prefix, id) {
+    return sbDelete('notice_forms', { caseNo: prefix + String(id) });
   }
 
   async function sbGet(table, params = '') {
@@ -135,7 +185,13 @@
         `${SUPA_URL}/rest/v1/case_records?select=id`,
         { headers: { ...HEADERS, 'Prefer': 'count=exact', 'Range-Unit': 'items', 'Range': '0-0' } }
       );
+      if (!countResp.ok) {
+        throw new Error(`GET case_records count failed: ${countResp.status}`);
+      }
       const total = parseInt(countResp.headers.get('Content-Range')?.split('/')[1] || '0', 10);
+      if (isNaN(total)) {
+        throw new Error('Invalid Content-Range header from case_records count');
+      }
       
       const limit = 1000;
       const pages = Math.ceil(total / limit);
@@ -213,21 +269,39 @@
       }));
 
       const results = [];
+      let failedChunks = 0;
+      let lastError = null;
       for (let i = 0; i < formattedRecords.length; i += chunkSize) {
         const chunk = formattedRecords.slice(i, i + chunkSize);
         try {
           const res = await sbInsert('case_records', chunk);
           if (Array.isArray(res)) results.push(...res);
         } catch (e) {
+          failedChunks++;
+          lastError = e;
           console.warn(`Bulk insert chunk failed (${i} to ${i + chunkSize}):`, e);
         }
       }
-      syncToLocalCasesCache(records);
+      if (results.length > 0) {
+        syncToLocalCasesCache(records);
+      }
+      if (failedChunks > 0 && results.length === 0) {
+        throw lastError || new Error('All bulk insert chunks failed.');
+      }
       return results;
     },
 
     async updateCaseRecord(id, body) {
-      return sbUpdate('case_records', { id }, body);
+      const { id: _ignoreId, ...cleanBody } = (body || {});
+      const dataJson = { ...(cleanBody.data_json || cleanBody) };
+      delete dataJson.id;
+      const payload = {
+        ...cleanBody,
+        data_json: dataJson
+      };
+      const res = await sbUpdate('case_records', { id }, payload);
+      syncToLocalCasesCache(cleanBody);
+      return res;
     },
 
     async syncMasterLowerCourtDetails(caseType, caseNo, caseYear, lcDetails) {
@@ -270,28 +344,51 @@
 
     // ── LCR CALLS ────────────────────────────────────────────
     async getLcrCalls() {
-      const rows = await sbGet('lcr_calls', 'limit=1000');
-      return rows.map(r => ({
-        ...(r.data_json || r),
-        id:        r.id,
-        saved_at:  r.created_at
-      }));
+      const [rows, statusRows] = await Promise.all([
+        sbGet('lcr_calls', 'limit=1000'),
+        sbPartitionGetAll(DISPATCH_STATUS_PREFIX + 'lcr_').catch(() => [])
+      ]);
+      const statusMap = new Map();
+      (statusRows || []).forEach(s => {
+        const rawId = String(s.target_id || s.id || '').replace(/^lcr_/, '');
+        if (rawId) statusMap.set(rawId, s);
+      });
+      return rows.map(r => {
+        const st = statusMap.get(String(r.id));
+        const base = { ...(r.data_json || r), id: r.id, saved_at: r.created_at };
+        if (st) {
+          base.lcr_status = st.lcr_status || base.lcr_status || 'pending';
+          base.received_date = st.received_date || base.received_date || '';
+          base.dispatch_remarks = st.remarks || base.dispatch_remarks || '';
+        }
+        return base;
+      });
     },
 
     async insertLcrCall(body) {
       return sbInsert('lcr_calls', body);
     },
 
-    async updateLcrStatus(id, status) {
+    async updateLcrStatus(id, status, receivedDate = '', remarks = '') {
+      const recDate = status === 'received' ? (receivedDate || new Date().toISOString().split('T')[0]) : '';
       try {
         return await sbUpdate('lcr_calls', { id }, { lcr_status: status });
       } catch (err) {
-        console.error("Failed to update LCR status. Make sure the 'lcr_status' column exists in Supabase 'lcr_calls' table.", err);
+        if (!isColumnMissingError(err) && !isTableMissingError(err)) throw err;
+        return sbPartitionUpsert(DISPATCH_STATUS_PREFIX, 'lcr_' + String(id), {
+          target_type: 'lcr',
+          target_id: String(id),
+          lcr_status: status,
+          received_date: recDate,
+          remarks: remarks || ''
+        });
       }
     },
 
     async deleteLcrCall(id) {
-      return sbDelete('lcr_calls', { id });
+      await sbDelete('lcr_calls', { id });
+      sbPartitionDelete(DISPATCH_STATUS_PREFIX, 'lcr_' + String(id)).catch(() => {});
+      return true;
     },
 
     async checkCaseExists(caseType, caseNo, caseYear) {
@@ -304,14 +401,28 @@
 
     // ── NOTICE FORMS ─────────────────────────────────────────
     async getNoticeForms() {
-      const rows = await sbGet('notice_forms', 'limit=500');
+      const rows = await sbGet('notice_forms', 'or=(caseNo.is.null,caseNo.not.like.__PHC_*)&limit=500');
       return rows
-        .filter(r => !String(r.caseNo || '').startsWith(COMP_NOTICE_PREFIX))
+        .filter(r => !String(r.caseNo || '').startsWith('__PHC_'))
         .map(r => ({ ...(r.data || r.data_json || r), saved_at: r.created_at, id: r.id }));
     },
 
     async insertNoticeForm(body) {
       return sbInsert('notice_forms', { caseNo: body.caseNo || '', data: body });
+    },
+
+    async updateNoticeReturnStatus(id, status, returnedDate = '', remarks = '') {
+      const rows = await sbGet('notice_forms', `id=eq.${encodeURIComponent(id)}&limit=1`);
+      if (!rows.length) throw new Error(`Notice form #${id} not found`);
+      const row = rows[0];
+      const existingData = (row.data && typeof row.data === 'object') ? row.data : {};
+      const nextData = {
+        ...existingData,
+        return_status: status,
+        returned_date: status === 'returned' ? (returnedDate || new Date().toISOString().split('T')[0]) : '',
+        return_remarks: remarks || existingData.return_remarks || ''
+      };
+      return sbUpdate('notice_forms', { id: row.id }, { data: nextData });
     },
 
     // ── DIRECT NOTICES ───────────────────────────────────────
@@ -330,9 +441,10 @@
 
     // ── CAUSE LISTS ──────────────────────────────────────────
     async getCauseLists() {
-      const rows = await sbGet('cause_lists', 'limit=100');
+      const rows = await sbGet('cause_lists', 'limit=300');
       return rows.map(r => ({
         id:         r.id,
+        date:       r.date || (r.header && r.header.date) || '',
         created_at: r.created_at,
         header:     r.header || r.header_json || {},
         cases:      r.cases || r.cases_json  || []
@@ -347,33 +459,66 @@
       return sbDelete('cause_lists', { id });
     },
 
-    // ── FILE TRACKING ────────────────────────────────────────
+    // ── FILE TRACKING (CONCURRENCY-SAFE MERGE) ───────────────
     async getFileTracking() {
       const rows = await sbGet('file_tracking_state', 'limit=1');
       return rows.length ? (rows[0].data || []) : [];
     },
 
-    async saveFileTracking(data) {
-      // Use upsert: check if a row exists, update it, otherwise insert
+    async saveFileTracking(data, deletedIds = []) {
       const existing = await sbGet('file_tracking_state', 'limit=1');
       if (existing.length > 0) {
-        return sbUpdate('file_tracking_state', { id: existing[0].id }, { data: data });
+        const remoteArr = Array.isArray(existing[0].data) ? existing[0].data : [];
+        const deletedSet = new Set((deletedIds || []).map(String));
+        const mergedMap = new Map();
+        remoteArr.forEach(item => {
+          if (item && item.id != null && !deletedSet.has(String(item.id))) {
+            mergedMap.set(String(item.id), item);
+          }
+        });
+        (Array.isArray(data) ? data : []).forEach(item => {
+          if (item && item.id != null && !deletedSet.has(String(item.id))) {
+            mergedMap.set(String(item.id), item);
+          }
+        });
+        const merged = Array.from(mergedMap.values()).sort((a, b) => new Date(b.timestamp || b.date || 0) - new Date(a.timestamp || a.date || 0));
+        await sbUpdate('file_tracking_state', { id: existing[0].id }, { data: merged });
+        return merged;
       }
-      return sbInsert('file_tracking_state', { data: data });
+      await sbInsert('file_tracking_state', { data: data });
+      return data;
     },
 
-    // ── ORDER COMMUNICATIONS ─────────────────────────────────
+    // ── ORDER COMMUNICATIONS (REMOTE WITH AUTO-PARTITION) ────
     async getOrderCommunications() {
-      const rows = await sbGet('order_communications', 'limit=500');
-      return rows.map(r => ({ ...(r.data_json || r), saved_at: r.created_at, id: r.id }));
+      try {
+        const rows = await sbGet('order_communications', 'limit=500');
+        return rows.map(r => ({ ...(r.data_json || r), saved_at: r.created_at, id: r.id }));
+      } catch (e) {
+        if (!isTableMissingError(e)) throw e;
+        return sbPartitionGetAll(ORDER_COMM_PREFIX, 500);
+      }
     },
 
     async insertOrderCommunication(body) {
-      return sbInsert('order_communications', body);
+      try {
+        return await sbInsert('order_communications', body);
+      } catch (e) {
+        if (!isTableMissingError(e)) throw e;
+        const id = body.id || ('oc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+        const rec = { ...body, id, saved_at: new Date().toISOString() };
+        await sbPartitionInsert(ORDER_COMM_PREFIX, id, rec);
+        return [rec];
+      }
     },
 
     async deleteOrderCommunication(id) {
-      return sbDelete('order_communications', { id });
+      try {
+        return await sbDelete('order_communications', { id });
+      } catch (e) {
+        if (!isTableMissingError(e)) throw e;
+        return sbPartitionDelete(ORDER_COMM_PREFIX, id);
+      }
     },
 
     // ── ANALYTICS ────────────────────────────────────────────
@@ -387,9 +532,9 @@
 
         const results = await Promise.allSettled([
           sbGet('lcr_calls',           'limit=1000'),
-          sbGet('notice_forms',        'limit=500'),
+          sbGet('notice_forms',        'or=(caseNo.is.null,caseNo.not.like.__PHC_*)&limit=500'),
           sbGet('direct_notices',      'limit=500'),
-          sbGet('cause_lists',         'limit=100'),
+          sbGet('cause_lists',         'limit=300'),
           sbGet('file_tracking_state', 'limit=1'),
           countPromise
         ]);
@@ -405,7 +550,7 @@
 
       // Map safely resolving flattened or nested schemas
       const mapJson = rows => (rows || []).map(r => ({ ...(r.data_json || r.data || r), id: r.id, saved_at: r.created_at }));
-      const pureNoticeRows = (noticeRows || []).filter(r => !String(r.caseNo || '').startsWith(COMP_NOTICE_PREFIX));
+      const pureNoticeRows = (noticeRows || []).filter(r => !String(r.caseNo || '').startsWith('__PHC_'));
       let compliances = [];
       try {
         compliances = await this.getCompliances();
@@ -418,7 +563,13 @@
         lcr_calls:           mapJson(lcrRows),
         notice_forms:        mapJson(pureNoticeRows),
         direct_notices:      mapJson(directRows),
-        cause_lists:         causeRows.map(r => ({ cases: r.cases || r.cases_json || [], saved_at: r.created_at })),
+        cause_lists:         causeRows.map(r => ({
+          id: r.id,
+          date: r.date || (r.header && r.header.date) || '',
+          header: r.header || r.header_json || {},
+          cases: r.cases || r.cases_json || [],
+          saved_at: r.created_at
+        })),
         file_tracking:       trackRows.length ? (trackRows[0].data || []) : [],
         compliances:         compliances || [],
         case_records:        [],   // don't load all 5k for analytics
@@ -619,14 +770,18 @@
       return sbDelete('official_letters', { id });
     },
 
-    // ── CASE UPDATES ─────────────────────────────────────────
+    // ── CASE UPDATES (REMOTE-FIRST SYNC) ─────────────────────
     async getCaseUpdates() {
       let remote = [];
       try {
         const rows = await sbGet('case_updates', 'limit=1000');
         remote = rows.map(r => ({ ...(r.data_json || r), id: r.id, created_at: r.created_at }));
       } catch (e) {
-        // offline or table does not exist
+        if (isTableMissingError(e)) {
+          try {
+            remote = await sbPartitionGetAll(CASE_UPD_PREFIX, 1000);
+          } catch (e2) {}
+        }
       }
       const remoteMeta = (typeof window !== 'undefined' && window.CASE_UPDATES_META)
         ? window.CASE_UPDATES_META
@@ -638,7 +793,6 @@
         const savedEpoch = localStorage.getItem('phc_case_updates_epoch') || '';
         const targetEpoch = (remoteMeta && remoteMeta.baseline_epoch) ? String(remoteMeta.baseline_epoch) : '';
         if (targetEpoch && savedEpoch !== targetEpoch) {
-          // Reset pre-baseline seed records (e.g. old sample FA/227/1966 items) when a new baseline epoch begins
           local = local.filter(item => item && item.ai_analyzed_locally === true);
           localStorage.setItem('phc_case_updates_records', JSON.stringify(local));
           localStorage.setItem('phc_case_updates_epoch', targetEpoch);
@@ -659,7 +813,6 @@
         const key = String(item.id);
         const existing = map.get(key);
         if (existing) {
-          // Keep user state (reviewed / registered_in_compliance / local AI analysis), refresh remote metadata
           const mergedItem = {
             ...existing,
             ...item,
@@ -702,7 +855,7 @@
     },
 
     async insertCaseUpdate(body) {
-      const id = body.id || ('upd_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5));
+      const id = body.id || ('upd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
       const record = {
         ...body,
         id: id,
@@ -727,34 +880,58 @@
           status: record.status || 'new',
           data_json: record
         });
-      } catch(e) {}
+      } catch(e) {
+        if (isTableMissingError(e)) {
+          await sbPartitionInsert(CASE_UPD_PREFIX, record.id, record).catch(() => {});
+        }
+      }
       return record;
     },
 
-    async updateCaseUpdateStatus(id, newStatus, complianceId = null) {
+    async updateCaseUpdateStatus(id, newStatus, complianceId = null, extraFields = null) {
       let updated = null;
+      const patchObj = {
+        status: newStatus,
+        ...(complianceId ? { compliance_id: complianceId } : {}),
+        ...(extraFields && typeof extraFields === 'object' ? extraFields : {}),
+        updated_at: new Date().toISOString()
+      };
       try {
         const local = JSON.parse(localStorage.getItem('phc_case_updates_records') || '[]');
         const idx = local.findIndex(r => String(r.id) === String(id));
         if (idx !== -1) {
-          local[idx] = {
-            ...local[idx],
-            status: newStatus,
-            compliance_id: complianceId || local[idx].compliance_id || null,
-            updated_at: new Date().toISOString()
-          };
+          local[idx] = { ...local[idx], ...patchObj };
           updated = local[idx];
           localStorage.setItem('phc_case_updates_records', JSON.stringify(local));
         }
       } catch(e) { console.warn('Local storage case update patch error:', e); }
 
       try {
-        await sbUpdate('case_updates', { id }, {
-          status: newStatus,
-          data_json: updated || { status: newStatus, compliance_id: complianceId }
-        });
-      } catch(e) {}
-      return updated;
+        const rows = await sbGet('case_updates', `id=eq.${encodeURIComponent(id)}&limit=1`);
+        if (rows.length > 0) {
+          await sbUpdate('case_updates', { id }, {
+            status: newStatus,
+            data_json: updated || patchObj
+          });
+        } else {
+          await sbInsert('case_updates', {
+            id: String(id),
+            case_type: (updated && updated.case_type) || 'First Appeal',
+            case_no: (updated && updated.case_no) || '',
+            case_year: (updated && updated.case_year) || '',
+            update_type: (updated && updated.update_type) || 'order',
+            title: (updated && updated.title) || '',
+            details: (updated && updated.details) || '',
+            status: newStatus,
+            data_json: updated || { id: String(id), ...patchObj }
+          });
+        }
+      } catch(e) {
+        if (isTableMissingError(e)) {
+          await sbPartitionUpsert(CASE_UPD_PREFIX, String(id), updated || patchObj).catch(() => {});
+        }
+      }
+      return updated || { id, ...patchObj };
     },
 
     async registerComplianceFromUpdate(updateId, compliancePayload) {

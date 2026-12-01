@@ -498,6 +498,15 @@ document.addEventListener('DOMContentLoaded', () => {
     catch { return str; }
   }
 
+  function escLcr(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function renderLcrModal(query = '') {
     const tbody = document.getElementById('lcrModalBody');
     if (!tbody) return;
@@ -516,19 +525,47 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     tbody.innerHTML = filtered.map(r => {
-      const caseLabel = `FA No. ${r.case_no || '—'} / ${r.case_year || '—'}`;
+      const cCode = (r.case_type || '').toLowerCase().includes('misc') ? 'MA' : ((r.case_type || '').toLowerCase().includes('second') ? 'SA' : 'FA');
+      const caseLabel = `${cCode} No. ${r.case_no || '—'} / ${r.case_year || '—'}`;
       const saved = fmtDate(r.saved_at);
-      return `<tr data-id="${r.id}" style="border-bottom:1px solid rgba(51,65,85,0.5);transition:background 0.15s;">
-        <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="loadLcrRecord('${r.id}')">${caseLabel}</td>
-        <td style="padding:10px 14px;color:var(--text-light);cursor:pointer;" onclick="loadLcrRecord('${r.id}')">${r.appellant || '—'}</td>
-        <td style="padding:10px 14px;color:var(--text-muted);cursor:pointer;" onclick="loadLcrRecord('${r.id}')">${r.respondent || '—'}</td>
-        <td style="padding:10px 14px;color:var(--text-muted);white-space:nowrap;cursor:pointer;" onclick="loadLcrRecord('${r.id}')">${saved}</td>
-        <td style="padding:6px 10px;text-align:center;">
-          <button onclick="deleteLcrRecord('${r.id}')" title="Delete record" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;transition:background 0.2s;" onmouseover="this.style.background='#991b1b'" onmouseout="this.style.background='#7f1d1d'">🗑 Delete</button>
+      const rid = escLcr(String(r.id));
+      return `<tr data-id="${rid}" style="border-bottom:1px solid rgba(51,65,85,0.5);transition:background 0.15s;">
+        <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="loadLcrRecord('${rid}')">${escLcr(caseLabel)}</td>
+        <td style="padding:10px 14px;color:var(--text-light);cursor:pointer;" onclick="loadLcrRecord('${rid}')">${escLcr(r.appellant || '—')}</td>
+        <td style="padding:10px 14px;color:var(--text-muted);cursor:pointer;" onclick="loadLcrRecord('${rid}')">${escLcr(r.respondent || '—')}</td>
+        <td style="padding:10px 14px;color:var(--text-muted);white-space:nowrap;cursor:pointer;" onclick="loadLcrRecord('${rid}')">${escLcr(saved)}</td>
+        <td style="padding:6px 10px;text-align:center;white-space:nowrap;">
+          <button onclick="openReminderFromSavedLcr('${rid}')" title="Open Reminder Letter pre-filled" style="background:#b45309;color:#fef3c7;border:1px solid #f59e0b;border-radius:5px;padding:3px 9px;cursor:pointer;font-size:0.78rem;margin-right:4px;">📨 Reminder</button>
+          <button onclick="deleteLcrRecord('${rid}')" title="Delete record" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 9px;cursor:pointer;font-size:0.78rem;transition:background 0.2s;">🗑</button>
         </td>
       </tr>`;
     }).join('');
   }
+
+  window.openReminderFromSavedLcr = function(id) {
+    const r = allLcrRecords.find(item => String(item.id) === String(id));
+    if (!r) return;
+    let prevDt = r.custom_date || '';
+    if (!prevDt && r.saved_at) {
+      const d = new Date(r.saved_at);
+      if (!isNaN(d.getTime())) {
+        prevDt = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+      }
+    }
+    const params = new URLSearchParams({
+      case_type: r.case_type || 'First Appeal',
+      case_no: r.case_no || '',
+      case_year: r.case_year || '',
+      appellant: r.appellant || '',
+      respondent: r.respondent || '',
+      appeal_from: r.recipient_title || r.court_of_the || '',
+      court_of_the: r.court_of_the || '',
+      arising_out_of: r.arising_out_of || '',
+      recipient_address: r.recipient_address || '',
+      prev_date: prevDt
+    });
+    window.location.href = `reminder.html?${params.toString()}`;
+  };
 
   window.loadLcrRecord = function(id) {
     const record = allLcrRecords.find(r => String(r.id) === String(id));
@@ -553,14 +590,11 @@ document.addEventListener('DOMContentLoaded', () => {
     lcrModalEl.style.display = 'flex';
     setTimeout(() => lcrModalEl.classList.add('active'), 10);
 
-    // Fetch (or use cache)
-    if (allLcrRecords.length === 0) {
-      try {
-        allLcrRecords = window.PortalDB ? await window.PortalDB.getLcrCalls() : [];
-      } catch(e) {
-        console.error('Failed to fetch LCR calls:', e);
-        allLcrRecords = [];
-      }
+    try {
+      allLcrRecords = window.PortalDB ? await window.PortalDB.getLcrCalls() : [];
+    } catch(e) {
+      console.error('Failed to fetch LCR calls:', e);
+      allLcrRecords = [];
     }
     if (lcrModalSearch) lcrModalSearch.value = '';
     renderLcrModal('');
@@ -632,6 +666,210 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   syncFields();
+
+  // ── Unified Dispatch & Return Tracker Modal ───────────────────
+  const dispatchBtn = document.getElementById('openDispatchTrackerBtn');
+  const dispatchModal = document.getElementById('dispatchTrackerModal');
+  const closeDispatchModal = document.getElementById('closeDispatchModal');
+  const closeDispatchModalBtn = document.getElementById('closeDispatchModalBtn');
+  const dispatchSearch = document.getElementById('dispatchSearch');
+  let dispatchNotices = [];
+  let dispatchTab = 'lcr_pending';
+
+  function parseFlexibleDate(str) {
+    if (!str) return null;
+    const s = String(str).trim();
+    const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    if (dmy) return new Date(parseInt(dmy[3], 10), parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10));
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function renderDispatchTracker() {
+    const tbody = document.getElementById('dispatchTrackerBody');
+    if (!tbody) return;
+    const q = (dispatchSearch?.value || '').toLowerCase().trim();
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+
+    const pendingLcrs = allLcrRecords.filter(r => r.lcr_status !== 'received');
+    const pendingNotices = dispatchNotices.filter(n => n.return_status !== 'returned');
+    const doneItems = [
+      ...allLcrRecords.filter(r => r.lcr_status === 'received').map(r => ({ kind: 'LCR', item: r })),
+      ...dispatchNotices.filter(n => n.return_status === 'returned').map(n => ({ kind: 'Notice', item: n }))
+    ];
+
+    const cL = document.getElementById('dtCountLcr');
+    const cN = document.getElementById('dtCountNotice');
+    const cD = document.getElementById('dtCountDone');
+    if (cL) cL.textContent = pendingLcrs.length;
+    if (cN) cN.textContent = pendingNotices.length;
+    if (cD) cD.textContent = doneItems.length;
+
+    let rowsHtml = '';
+    if (dispatchTab === 'lcr_pending') {
+      const list = pendingLcrs.filter(r => {
+        const hay = `${r.case_no || ''} ${r.case_year || ''} ${r.appellant || ''} ${r.court_of_the || ''} ${r.recipient_title || ''}`.toLowerCase();
+        return !q || hay.includes(q);
+      });
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="padding:24px;text-align:center;color:var(--text-muted);">No pending LCR calls found.</td></tr>';
+      } else {
+        rowsHtml = list.map(r => {
+          const sentDt = r.saved_at ? new Date(r.saved_at) : null;
+          const daysAgo = (sentDt && !isNaN(sentDt.getTime())) ? Math.max(0, Math.floor((now - sentDt) / 86400000)) : 0;
+          const badge = daysAgo > 30
+            ? `<span style="background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid #ef4444;padding:3px 8px;border-radius:999px;font-size:0.74rem;font-weight:700;">Overdue ${daysAgo}d</span>`
+            : `<span style="background:rgba(245,158,11,0.2);color:#fcd34d;border:1px solid #f59e0b;padding:3px 8px;border-radius:999px;font-size:0.74rem;font-weight:700;">Awaiting (${daysAgo}d)</span>`;
+          const rid = escLcr(String(r.id));
+          return `<tr style="border-bottom:1px solid rgba(51,65,85,0.5);">
+            <td style="padding:10px 14px;"><strong style="color:#60a5fa;">LCR • FA ${escLcr(r.case_no)}/${escLcr(r.case_year)}</strong><br><small style="color:var(--text-muted);">${escLcr(r.appellant || '—')}</small></td>
+            <td style="padding:10px 14px;color:var(--text-light);">${escLcr(r.court_of_the || r.recipient_title || '—')}</td>
+            <td style="padding:10px 14px;color:var(--text-muted);">${escLcr(r.custom_date || fmtDate(r.saved_at))}</td>
+            <td style="padding:10px 14px;">${badge}</td>
+            <td style="padding:8px 12px;text-align:center;white-space:nowrap;">
+              <button type="button" onclick="markLcrReceived('${rid}')" style="background:#059669;color:#fff;border:none;border-radius:5px;padding:4px 9px;cursor:pointer;font-size:0.76rem;font-weight:600;margin-right:4px;">✓ Mark Received</button>
+              <button type="button" onclick="openReminderFromSavedLcr('${rid}')" style="background:#b45309;color:#fef3c7;border:1px solid #f59e0b;border-radius:5px;padding:4px 9px;cursor:pointer;font-size:0.76rem;">📨 Reminder</button>
+            </td>
+          </tr>`;
+        }).join('');
+        tbody.innerHTML = rowsHtml;
+      }
+    } else if (dispatchTab === 'notice_pending') {
+      const list = pendingNotices.filter(n => {
+        const hay = `${n.caseNo || n.appeal_no || ''} ${n.appellant || ''} ${n.lower_court || ''} ${n.return_detail || ''}`.toLowerCase();
+        return !q || hay.includes(q);
+      });
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="padding:24px;text-align:center;color:var(--text-muted);">No pending Notice returns found.</td></tr>';
+      } else {
+        rowsHtml = list.map(n => {
+          const dueDt = parseFlexibleDate(n.return_detail);
+          const diffDays = dueDt ? Math.floor((now - dueDt) / 86400000) : null;
+          const badge = (diffDays !== null && diffDays > 0)
+            ? `<span style="background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid #ef4444;padding:3px 8px;border-radius:999px;font-size:0.74rem;font-weight:700;">Overdue ${diffDays}d</span>`
+            : `<span style="background:rgba(59,130,246,0.2);color:#93c5fd;border:1px solid #3b82f6;padding:3px 8px;border-radius:999px;font-size:0.74rem;font-weight:700;">Due ${escLcr(n.return_detail || 'Pending')}</span>`;
+          const nid = escLcr(String(n.id));
+          return `<tr style="border-bottom:1px solid rgba(51,65,85,0.5);">
+            <td style="padding:10px 14px;"><strong style="color:#34d399;">Notice • ${escLcr(n.caseNo || n.appeal_no || '—')}</strong><br><small style="color:var(--text-muted);">${escLcr(n.appellant || '—')}</small></td>
+            <td style="padding:10px 14px;color:var(--text-light);">${escLcr(n.lower_court || '—')}</td>
+            <td style="padding:10px 14px;color:var(--text-muted);">Sent: ${escLcr(n.notice_date || fmtDate(n.saved_at))}<br><small>Return by: ${escLcr(n.return_detail || '—')}</small></td>
+            <td style="padding:10px 14px;">${badge}</td>
+            <td style="padding:8px 12px;text-align:center;white-space:nowrap;">
+              <button type="button" onclick="markNoticeReturned('${nid}')" style="background:#059669;color:#fff;border:none;border-radius:5px;padding:4px 10px;cursor:pointer;font-size:0.76rem;font-weight:600;">✓ Mark Returned</button>
+            </td>
+          </tr>`;
+        }).join('');
+        tbody.innerHTML = rowsHtml;
+      }
+    } else {
+      const list = doneItems.filter(d => {
+        const x = d.item;
+        const hay = `${x.caseNo || x.case_no || ''} ${x.case_year || ''} ${x.appellant || ''} ${x.court_of_the || x.lower_court || ''}`.toLowerCase();
+        return !q || hay.includes(q);
+      });
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="padding:24px;text-align:center;color:var(--text-muted);">No completed returns yet.</td></tr>';
+      } else {
+        tbody.innerHTML = list.map(d => {
+          const x = d.item;
+          const label = d.kind === 'LCR' ? `LCR • FA ${x.case_no}/${x.case_year}` : `Notice • ${x.caseNo || x.appeal_no || '—'}`;
+          const recDate = d.kind === 'LCR' ? (x.received_date || 'Received') : (x.returned_date || 'Returned');
+          return `<tr style="border-bottom:1px solid rgba(51,65,85,0.5);">
+            <td style="padding:10px 14px;"><strong style="color:#cbd5e1;">${escLcr(label)}</strong><br><small style="color:var(--text-muted);">${escLcr(x.appellant || '—')}</small></td>
+            <td style="padding:10px 14px;color:var(--text-light);">${escLcr(x.court_of_the || x.lower_court || '—')}</td>
+            <td style="padding:10px 14px;color:var(--text-muted);">${escLcr(fmtDate(x.saved_at))}</td>
+            <td style="padding:10px 14px;"><span style="background:rgba(16,185,129,0.18);color:#6ee7b7;border:1px solid #10b981;padding:3px 8px;border-radius:999px;font-size:0.74rem;font-weight:700;">✓ ${escLcr(recDate)}</span></td>
+            <td style="padding:8px 12px;text-align:center;color:var(--text-muted);font-size:0.76rem;">Completed</td>
+          </tr>`;
+        }).join('');
+      }
+    }
+
+    const sumEl = document.getElementById('dispatchSummaryText');
+    if (sumEl) {
+      sumEl.textContent = `${pendingLcrs.length} pending LCR(s) • ${pendingNotices.length} pending Notice return(s)`;
+    }
+  }
+
+  window.markLcrReceived = async function(id) {
+    try {
+      if (window.PortalDB && typeof window.PortalDB.updateLcrStatus === 'function') {
+        const today = new Date().toISOString().split('T')[0];
+        await window.PortalDB.updateLcrStatus(id, 'received', today);
+        const target = allLcrRecords.find(r => String(r.id) === String(id));
+        if (target) {
+          target.lcr_status = 'received';
+          target.received_date = today;
+        }
+        renderDispatchTracker();
+        showToast('✓ LCR marked as Received.');
+      }
+    } catch (e) {
+      alert('Failed updating LCR status: ' + (e.message || 'Network error'));
+    }
+  };
+
+  window.markNoticeReturned = async function(id) {
+    try {
+      if (window.PortalDB && typeof window.PortalDB.updateNoticeReturnStatus === 'function') {
+        const today = new Date().toISOString().split('T')[0];
+        await window.PortalDB.updateNoticeReturnStatus(id, 'returned', today);
+        const target = dispatchNotices.find(n => String(n.id) === String(id));
+        if (target) {
+          target.return_status = 'returned';
+          target.returned_date = today;
+        }
+        renderDispatchTracker();
+        showToast('✓ Notice marked as Returned.');
+      }
+    } catch (e) {
+      alert('Failed updating Notice status: ' + (e.message || 'Network error'));
+    }
+  };
+
+  async function openDispatchModal() {
+    if (!dispatchModal) return;
+    dispatchModal.style.display = 'flex';
+    setTimeout(() => dispatchModal.classList.add('active'), 10);
+    try {
+      const [lcrs, notices] = await Promise.all([
+        window.PortalDB.getLcrCalls().catch(() => []),
+        window.PortalDB.getNoticeForms().catch(() => [])
+      ]);
+      allLcrRecords = lcrs;
+      dispatchNotices = notices;
+    } catch (e) {}
+    renderDispatchTracker();
+  }
+
+  function closeDispatchModalFn() {
+    if (!dispatchModal) return;
+    dispatchModal.classList.remove('active');
+    setTimeout(() => { dispatchModal.style.display = 'none'; }, 200);
+  }
+
+  if (dispatchBtn) dispatchBtn.addEventListener('click', openDispatchModal);
+  if (closeDispatchModal) closeDispatchModal.addEventListener('click', closeDispatchModalFn);
+  if (closeDispatchModalBtn) closeDispatchModalBtn.addEventListener('click', closeDispatchModalFn);
+  if (dispatchModal) dispatchModal.addEventListener('click', e => { if (e.target === dispatchModal) closeDispatchModalFn(); });
+  if (dispatchSearch) dispatchSearch.addEventListener('input', renderDispatchTracker);
+  document.querySelectorAll('#dispatchTabs .dispatch-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#dispatchTabs .dispatch-tab').forEach(b => {
+        b.classList.remove('btn-primary', 'active');
+        b.classList.add('btn-secondary');
+      });
+      btn.classList.remove('btn-secondary');
+      btn.classList.add('btn-primary', 'active');
+      dispatchTab = btn.dataset.tab;
+      renderDispatchTracker();
+    });
+  });
+
+  if (urlParams.get('tracker') === '1') {
+    openDispatchModal();
+  }
 
   // ── Issue Reminder Button ─────────────────────────────────────
   const reminderBtn = document.getElementById('issueReminderBtn');

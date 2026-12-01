@@ -432,10 +432,98 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
   }
 
-  async function analyzeOrderTextInBrowser(text, orderDateStr) {
+  async function renderPdfPagesAsBase64(arrayBuffer, maxPages = 3) {
+    const lib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
+    if (!lib) return [];
+    if (!lib.GlobalWorkerOptions.workerSrc) {
+      lib.GlobalWorkerOptions.workerSrc = '../shared/pdf.worker.min.js';
+    }
+    const pdf = await lib.getDocument({ data: arrayBuffer }).promise;
+    const count = Math.min(pdf.numPages || 1, maxPages);
+    const images = [];
+    for (let i = 1; i <= count; i++) {
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale: 1.5 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const dataUrl = canvas.toDataURL('image/png');
+      const b64 = dataUrl.split(',')[1];
+      if (b64) images.push(b64);
+    }
+    return images;
+  }
+
+  async function analyzeOrderTextInBrowser(text, orderDateStr, pdfArrayBuffer = null) {
     const apiKey = (localStorage.getItem('gemini_api_key') || '').trim();
-    const meta = extractOrderMetadataFromText(text);
-    if (!text || text.trim().length < 15) {
+    const meta = extractOrderMetadataFromText(text || '');
+    const isScanned = !text || text.replace(/\s+/g, '').length < 80;
+
+    if (isScanned) {
+      if (!apiKey || !pdfArrayBuffer) {
+        const res = parsePatnaOrderHeuristic(text || '', orderDateStr);
+        if (!apiKey && pdfArrayBuffer) {
+          res.gemini_summary = 'Scanned PDF image detected (no selectable text). Configure a Gemini API Key in Settings to run Multimodal OCR on scanned court orders.';
+          res.engine = 'PDF OCR Needed';
+        }
+        return res;
+      }
+
+      const imageB64List = await renderPdfPagesAsBase64(pdfArrayBuffer, 3);
+      if (imageB64List.length > 0) {
+        const ocrPrompt = `You are a specialized legal clerk at the Patna High Court reading a scanned court order image.
+Order Date: ${orderDateStr || meta.orderDate || 'Unknown'}
+
+Read all printed or handwritten text in the attached page image(s) carefully and return ONLY a valid JSON object:
+{
+  "coram": "Name of Judge(s) / Bench from header or empty string",
+  "case_key": "Normalized case key like FA/123/2024 if visible, else empty string",
+  "order_number": "Order number if visible, else empty string",
+  "summary": "Clear 2-3 sentence summary of what the court ordered or recorded.",
+  "has_directions": true or false,
+  "directions": "Exact directions issued by the Court (empty string if none).",
+  "deadline_date": "YYYY-MM-DD deadline if stated or computable from order date, else null"
+}`;
+        const parts = [{ text: ocrPrompt }];
+        imageB64List.forEach(b64 => {
+          parts.push({ inline_data: { mime_type: 'image/png', data: b64 } });
+        });
+
+        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+          try {
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey
+              },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+              })
+            });
+            if (!resp.ok) continue;
+            const data = await resp.json();
+            const rawText = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+            const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+            const parsed = JSON.parse(cleaned);
+            return {
+              gemini_summary: parsed.summary || 'Scanned order transcribed and summarized via Gemini Vision OCR.',
+              has_directions: Boolean(parsed.has_directions),
+              directions: parsed.directions || '',
+              deadline_date: parsed.deadline_date || '',
+              coram: parsed.coram || meta.coram,
+              case_key: parsed.case_key || meta.caseKey,
+              order_number: parsed.order_number || meta.orderNo,
+              engine: `Gemini Vision OCR (${model})`
+            };
+          } catch (e) {
+            console.warn(`Gemini Vision OCR ${model} error:`, e);
+          }
+        }
+      }
       return parsePatnaOrderHeuristic(text || '', orderDateStr);
     }
 
@@ -463,9 +551,12 @@ Output JSON ONLY:`;
     const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
     for (const model of models) {
       try {
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
@@ -521,7 +612,7 @@ Output JSON ONLY:`;
       if (!resp.ok) throw new Error(`Could not fetch PDF (${resp.status})`);
       const buf = await resp.arrayBuffer();
       const text = await extractPdfTextFromArrayBuffer(buf);
-      const analysis = await analyzeOrderTextInBrowser(text, upd.order_date);
+      const analysis = await analyzeOrderTextInBrowser(text, upd.order_date, buf);
 
       upd.gemini_summary = analysis.gemini_summary;
       upd.has_directions = analysis.has_directions;
@@ -532,6 +623,17 @@ Output JSON ONLY:`;
       upd.ai_analyzed_locally = true;
 
       persistLocalUpdates();
+      if (window.PortalDB && typeof window.PortalDB.updateCaseUpdateStatus === 'function') {
+        await window.PortalDB.updateCaseUpdateStatus(upd.id, upd.status || 'new', upd.compliance_id || null, {
+          gemini_summary: upd.gemini_summary,
+          has_directions: upd.has_directions,
+          directions: upd.directions,
+          deadline_date: upd.deadline_date,
+          coram: upd.coram,
+          ai_engine: upd.ai_engine,
+          ai_analyzed_locally: true
+        }).catch(() => {});
+      }
       updateKPIs();
       renderFeed();
       showToast(`Order analyzed via ${analysis.engine}!`, 'success');
@@ -572,9 +674,10 @@ Output JSON ONLY:`;
       }
       if ((upd.update_type === 'order' || upd.update_type === 'judgment') && existingCompliances.length > 0) {
         const matchedComp = existingCompliances.find(c =>
+          (!c.case_type || !upd.case_type || c.case_type === upd.case_type) &&
           String(c.case_no) === String(upd.case_no) &&
           String(c.case_year) === String(upd.case_year) &&
-          (c.order_date === upd.order_date || (c.directions && upd.directions && c.directions.includes(upd.directions.substring(0, 20))))
+          (c.source_update_id === upd.id || c.order_date === upd.order_date)
         );
         if (matchedComp) {
           upd.status = 'registered_in_compliance';
@@ -896,6 +999,8 @@ Output JSON ONLY:`;
 
     assentCaseNo.value = upd.case_no || '';
     assentCaseYear.value = upd.case_year || '';
+    assentCaseNo.readOnly = Boolean(upd.case_no);
+    assentCaseYear.readOnly = Boolean(upd.case_year);
 
     const resolvedAssistant = upd.dealing_assistant || resolveAssistant(upd.case_no, upd.case_year);
     assentAssistant.value = resolvedAssistant || 'General Dealing Section';
@@ -1108,23 +1213,27 @@ Output JSON ONLY:`;
         if (!aiOrderNoInput.value && ordNo) aiOrderNoInput.value = ordNo;
         if (!aiOrderDateInput.value && ordDate) aiOrderDateInput.value = ordDate;
 
-        const analysis = await analyzeOrderTextInBrowser(text, ordDate);
-        const parties = resolveParties(caseKey);
-        const daName = resolveAssistant(caseNo, caseYear);
+        const analysis = await analyzeOrderTextInBrowser(text, ordDate, buf);
+        const effCaseKey = (caseKey !== 'FA/Unknown' ? caseKey : (analysis.case_key || caseKey));
+        const parties = resolveParties(effCaseKey);
+        const effMatch = effCaseKey.match(/^(FA|MA|SA)\/(\d+)\/(\d{4})$/);
+        const finalNo = caseNo || (effMatch ? effMatch[2] : '');
+        const finalYear = caseYear || (effMatch ? effMatch[3] : '');
+        const daName = resolveAssistant(finalNo, finalYear);
 
         lastAiUploadedUpdate = {
           id: `upd_local_${Date.now()}`,
           case_type: caseCode === 'MA' ? 'Misc. Appeal' : (caseCode === 'SA' ? 'Second Appeal' : 'First Appeal'),
           case_code: caseCode,
-          case_no: caseNo,
-          case_year: caseYear,
-          case_key: caseKey,
+          case_no: finalNo,
+          case_year: finalYear,
+          case_key: effCaseKey,
           dealing_assistant: daName,
           appellant: parties.appellant || '',
           respondent: parties.respondent || '',
           update_type: 'order',
-          title: `Court Order Analyzed (Order No. ${ordNo})`,
-          order_number: ordNo,
+          title: `Court Order Analyzed (Order No. ${analysis.order_number || ordNo})`,
+          order_number: analysis.order_number || ordNo,
           order_date: ordDate,
           coram: analysis.coram || meta.coram || 'Patna High Court',
           detected_at: new Date().toISOString(),
@@ -1307,6 +1416,7 @@ Output JSON ONLY:`;
         fetchFreshRemoteArray('../shared/compliances_data.js', 'COMPLIANCES_DATA').catch(() => null)
       ]);
 
+      const fetchedOk = Boolean(freshCaseRes || Array.isArray(freshCompliances));
       if (freshCaseRes && freshCaseRes.meta) {
         window.CASE_UPDATES_META = freshCaseRes.meta;
       }
@@ -1319,7 +1429,11 @@ Output JSON ONLY:`;
 
       renderCloudStatus();
       await loadData();
-      showToast(`Synced remote status (${allUpdates.length} update${allUpdates.length === 1 ? '' : 's'}).`, 'success');
+      if (fetchedOk) {
+        showToast(`Synced remote status (${allUpdates.length} update${allUpdates.length === 1 ? '' : 's'}).`, 'success');
+      } else {
+        showToast('Could not fetch fresh remote status — showing cached/Supabase records.', 'warning');
+      }
     } catch (err) {
       console.warn('Refresh error:', err);
       await loadData();
@@ -1332,14 +1446,16 @@ Output JSON ONLY:`;
   });
 
   // ── Mark All Read ──────────────────────────────────────────
-  markAllReadBtn.addEventListener('click', () => {
-    allUpdates.forEach(u => {
-      if (u.status === 'new') u.status = 'reviewed';
-    });
+  markAllReadBtn.addEventListener('click', async () => {
+    const toReview = allUpdates.filter(u => u.status === 'new');
+    toReview.forEach(u => { u.status = 'reviewed'; });
     persistLocalUpdates();
-    showToast('All new updates marked as reviewed.', 'info');
     updateKPIs();
     renderFeed();
+    if (window.PortalDB && typeof window.PortalDB.updateCaseUpdateStatus === 'function' && toReview.length > 0) {
+      Promise.allSettled(toReview.map(u => window.PortalDB.updateCaseUpdateStatus(u.id, 'reviewed'))).catch(() => {});
+    }
+    showToast('All new updates marked as reviewed.', 'info');
   });
 
   // ── Search & Filter Listeners ──────────────────────────────

@@ -11,8 +11,8 @@
       }
       body { font-family: var(--font-ui); }
     </style>
-    <link rel="stylesheet" href="../shared/offline_icons.css">
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="../shared/offline_icons.css?v=2">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
     <div class="app-container">
@@ -24,7 +24,9 @@
                     <p>Track physical case files moving to different departments</p>
                 </div>
             </div>
-            <div class="header-actions">
+            <div class="header-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="bulkMoveBtn" type="button" class="btn btn-primary" style="background:#0f766e;"><i class="fa-solid fa-list-check"></i> Bulk Entry</button>
+                <button id="printChallanBtn" type="button" class="btn btn-primary" style="background:#4f46e5;"><i class="fa-solid fa-file-invoice"></i> Handover Challan</button>
                 <button id="printBtn" class="btn btn-primary"><i class="fa-solid fa-print"></i> Print Log</button>
             </div>
         </header>
@@ -43,6 +45,15 @@
                 </div>
             </div>
         </section>
+
+        <!-- Remote Sync Banner -->
+        <div id="remoteSyncBanner" class="no-print" style="display:none;margin-bottom:14px;padding:12px 16px;border-radius:8px;background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;font-weight:600;"></div>
+
+        <!-- Printable Challan Header (shown only when printing handover challan) -->
+        <div id="challanPrintHeader" class="challan-only" style="display:none;text-align:center;margin-bottom:14px;border-bottom:2px solid #000;padding-bottom:8px;">
+            <h2 style="margin:0;font-size:15pt;">IN THE HIGH COURT OF JUDICATURE AT PATNA — FIRST APPEAL SECTION</h2>
+            <p style="margin:4px 0 0;font-size:11pt;font-weight:600;">FILE MOVEMENT HANDOVER / DAK CHALLAN SLIP &nbsp;•&nbsp; Date: <span id="challanPrintDate"></span></p>
+        </div>
 
         <main class="main-content">
             <section class="form-section">
@@ -114,6 +125,13 @@
                             <div class="stat-value" id="statOut">0</div>
                         </div>
                     </div>
+                    <div class="analytics-card" style="border-left:4px solid #ef4444;">
+                        <div class="stat-icon" style="color:#ef4444;"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                        <div>
+                            <div class="stat-title">Overdue (&gt;7d Out)</div>
+                            <div class="stat-value" id="statOverdue" style="color:#dc2626;">0</div>
+                        </div>
+                    </div>
                     <div class="analytics-card success">
                         <div class="stat-icon"><i class="fa-solid fa-check-circle"></i></div>
                         <div>
@@ -130,6 +148,8 @@
                             <select id="statusFilter" class="filter-select">
                                 <option value="all">All Statuses</option>
                                 <option value="out">Sent Out</option>
+                                <option value="overdue_7">⚠ Out &gt; 7 Days</option>
+                                <option value="overdue_15">🚨 Out &gt; 15 Days</option>
                                 <option value="returned">Returned</option>
                             </select>
                             <select id="destinationFilter" class="filter-select">
@@ -158,6 +178,7 @@
                                     <th>Destination</th>
                                     <th>Remarks</th>
                                     <th>Status</th>
+                                    <th class="challan-only" style="display:none;">Receiver Signature &amp; Date</th>
                                     <th class="no-print">Actions</th>
                                 </tr>
                             </thead>
@@ -175,8 +196,50 @@
         </main>
     </div>
 
+    <!-- Bulk Movement Modal -->
+    <div id="bulkMoveModal" class="no-print" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);backdrop-filter:blur(3px);z-index:1000;align-items:center;justify-content:center;padding:1rem;">
+        <div style="background:#fff;border-radius:12px;max-width:580px;width:100%;padding:1.5rem;box-shadow:0 20px 40px rgba(0,0,0,0.35);">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:14px;">
+                <h2 style="margin:0;font-size:1.15rem;color:#0f172a;"><i class="fa-solid fa-list-check" style="color:#0f766e;"></i> Bulk File Movement Entry</h2>
+                <button type="button" id="closeBulkMoveBtn" style="background:none;border:none;font-size:1.5rem;cursor:pointer;color:#64748b;">&times;</button>
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label for="bulkCasesInput" style="font-weight:600;display:block;margin-bottom:6px;">Paste Case Numbers (one per line or comma-separated) *</label>
+                <textarea id="bulkCasesInput" rows="5" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace;font-size:0.9rem;" placeholder="FA/12/1995&#10;FA/45/2001&#10;88/2010"></textarea>
+            </div>
+            <div class="form-row" style="margin-bottom:12px;">
+                <div class="form-group">
+                    <label for="bulkDestination">Destination *</label>
+                    <select id="bulkDestination" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+                        <option value="Courtroom">Courtroom</option>
+                        <option value="Section Incharge">Section Incharge</option>
+                        <option value="Stamp Report Section">Stamp Report Section</option>
+                        <option value="Copying Department">Copying Department</option>
+                        <option value="Despatch Section">Despatch Section</option>
+                        <option value="Lawazima Board">Lawazima Board</option>
+                        <option value="Inspection">Inspection</option>
+                        <option value="Disposal Table">Disposal Table</option>
+                        <option value="Others">Others</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="bulkMoveDate">Date *</label>
+                    <input type="date" id="bulkMoveDate" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+                </div>
+            </div>
+            <div class="form-group" style="margin-bottom:16px;">
+                <label for="bulkRemarks">Common Remarks (Optional)</label>
+                <input type="text" id="bulkRemarks" placeholder="e.g. Sent with court list bundle" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+                <button type="button" id="cancelBulkMoveBtn" class="btn" style="background:#e2e8f0;color:#334155;">Cancel</button>
+                <button type="button" id="submitBulkMoveBtn" class="btn btn-submit"><i class="fa-solid fa-save"></i> Save All Movements</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Scripts -->
-    <script src="../shared/cases_db.js?v=3"></script>
+    <script src="../shared/cases_db.js?v=4"></script>
     <script>
       document.addEventListener('DOMContentLoaded', async () => {
          if (typeof CASES_DB !== 'undefined' && window.PortalDB) {
@@ -198,8 +261,8 @@
     </script>
     <script>document.write('<script src="assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
 
-      <script src="../shared/db.js?v=3"></script>
-      <script src="../shared/case_urls.js?v=1"></script>
-  <script src="script.js"></script>
+      <script src="../shared/db.js?v=8"></script>
+      <script src="../shared/case_urls.js?v=2"></script>
+  <script src="script.js?v=2"></script>
 </body>
 </html>

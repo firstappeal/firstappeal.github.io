@@ -15,22 +15,14 @@ try {
   }
 } catch (e) { console.error("Error loading custom assistants", e); }
 
-// Load custom assistants into ASSISTANTS_DB globally
-try {
-  const stored = localStorage.getItem("patna_custom_assistants_v1");
-  if (stored) {
-    const customAssistants = JSON.parse(stored);
-    if (typeof ASSISTANTS_DB !== "undefined") {
-      for (const [caseNo, name] of Object.entries(customAssistants)) {
-        if (name === null || name === "") {
-          delete ASSISTANTS_DB[caseNo];
-        } else {
-          ASSISTANTS_DB[caseNo] = name;
-        }
-      }
-    }
-  }
-} catch (e) { console.error("Error loading custom assistants", e); }
+function esc(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function showToast(msg) {
     const container = document.getElementById('toastContainer');
@@ -54,24 +46,22 @@ let selectedDateStr = null; // YYYY-MM-DD
 const MONTH_MAP = {
     "Jan":0,"Feb":1,"Mar":2,"Apr":3,"May":4,"Jun":5,
     "Jul":6,"Aug":7,"Sep":8,"Oct":9,"Nov":10,"Dec":11,
-    "January":0,"February":1,"March":2,"April":3,"June":5,
+    "January":0,"February":1,"March":2,"April":3,"May":4,"June":5,
     "July":6,"August":7,"September":8,"October":9,"November":10,"December":11
 };
 
-/**
- * Normalizes ANY date string we might encounter in the DB to YYYY-MM-DD.
- * Handles:
- *   "03-Sep-2026"           -> "2026-09-03"
- *   "03-09-2026" (DD-MM-YYYY) -> "2026-09-03"
- *   "Thursday 3rd September, 2026" -> "2026-09-03"
- *   "Friday 11th September, 2026"  -> "2026-09-11"
- */
 function normalizeDateStr(raw) {
     if (!raw) return null;
     const s = raw.trim();
 
+    // Format: YYYY-MM-DD
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) {
+        return `${m[1]}-${m[2]}-${m[3]}`;
+    }
+
     // Format: DD-Mon-YYYY  e.g. "03-Sep-2026"
-    let m = s.match(/^(\d{1,2})-([A-Za-z]+)-(\d{4})$/);
+    m = s.match(/^(\d{1,2})-([A-Za-z]+)-(\d{4})$/);
     if (m) {
         const day = parseInt(m[1], 10);
         const mon = MONTH_MAP[m[2]];
@@ -139,20 +129,20 @@ function renderTable() {
                     const da = (c.dealing_assistant || '').trim() || getDaForCase(c.case_no, c.case_year);
                     const statusUrl = typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', c.case_no, c.case_year) : 'https://patnahighcourt.gov.in/';
                     html += `<tr>
-                        <td>${list._normalizedDate || 'N/A'}</td>
+                        <td>${esc(list._normalizedDate || 'N/A')}</td>
                         <td>
-                            <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
-                                ${c.case_no} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:3px;opacity:0.85;"></i>
+                            <a href="${esc(statusUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
+                                ${esc(c.case_no)} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:3px;opacity:0.85;"></i>
                             </a>
                         </td>
-                        <td>${c.judge || 'N/A'}</td>
-                        <td>${da || 'N/A'}</td>
+                        <td>${esc(c.judge || 'N/A')}</td>
+                        <td>${esc(da || 'N/A')}</td>
                     </tr>`;
                 }
             });
         });
         if (!hasCases) {
-            html = `<tr><td colspan="4" style="text-align:center;color:#94a3b8;">No matching cases found for "${searchQuery}".</td></tr>`;
+            html = `<tr><td colspan="4" style="text-align:center;color:#94a3b8;">No matching cases found for "${esc(searchQuery)}".</td></tr>`;
         }
         recordsTbody.innerHTML = html;
         return;
@@ -174,14 +164,14 @@ function renderTable() {
                 const da = (c.dealing_assistant || '').trim() || getDaForCase(c.case_no, c.case_year);
                 const statusUrl = typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', c.case_no, c.case_year) : 'https://patnahighcourt.gov.in/';
                 html += `<tr>
-                    <td>${list._normalizedDate}</td>
+                    <td>${esc(list._normalizedDate)}</td>
                     <td>
-                        <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
-                            ${c.case_no} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:3px;opacity:0.85;"></i>
+                        <a href="${esc(statusUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
+                            ${esc(c.case_no)} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:3px;opacity:0.85;"></i>
                         </a>
                     </td>
-                    <td>${c.judge || 'N/A'}</td>
-                    <td>${da || 'N/A'}</td>
+                    <td>${esc(c.judge || 'N/A')}</td>
+                    <td>${esc(da || 'N/A')}</td>
                 </tr>`;
             });
         });

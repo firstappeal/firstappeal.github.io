@@ -26,6 +26,7 @@ import sys
 import re
 import json
 import time
+import base64
 import argparse
 from datetime import datetime, timedelta, timezone
 import urllib.parse
@@ -895,27 +896,58 @@ def rule_based_order_analyzer(text, order_date_str=""):
         "has_directions": has_directions,
         "directions": directions,
         "deadline_date": deadline_date,
-        "coram": coram
+        "coram": coram,
+        "ai_engine": "Legal Rule Analyzer" if (text and len(text.strip()) >= 15) else "PDF Reader"
     }
 
-def analyze_order_with_gemini(text, order_date_str, api_key=None):
+def analyze_order_with_gemini(text, order_date_str, api_key=None, pdf_path=None):
     """
-    Sends the extracted order text to Gemini REST API (gemini-2.5-flash with fallback)
-    for professional legal summarization, directive identification, and deadline calculation.
+    Sends extracted order text—or the raw PDF via Multimodal OCR when scanned—
+    to Gemini REST API (gemini-2.5-flash with fallback) using x-goog-api-key header.
     """
     coram = extract_coram(text)
-    if not text or len(text.strip()) < 15:
-        return rule_based_order_analyzer(text or "", order_date_str)
-
     if not api_key:
         api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
 
+    is_scanned = (not text or len(re.sub(r'\s+', '', text)) < 80)
+
     if not api_key:
+        if is_scanned:
+            return rule_based_order_analyzer(text or "", order_date_str)
         print("  [Gemini] No GEMINI_API_KEY provided; using enhanced legal analyzer.")
         return rule_based_order_analyzer(text, order_date_str)
 
-    focused_text = prepare_order_body(text)[:14000]
-    prompt = f"""You are a specialized legal clerk analyzing a court order from the High Court of Judicature at Patna.
+    parts_payload = []
+    engine_prefix = "Gemini AI"
+
+    if is_scanned:
+        if pdf_path and os.path.exists(pdf_path) and os.path.getsize(pdf_path) <= 4_500_000:
+            try:
+                with open(pdf_path, 'rb') as pf:
+                    b64_pdf = base64.b64encode(pf.read()).decode('ascii')
+                ocr_prompt = f"""You are a specialized legal clerk at the Patna High Court reading a scanned court order PDF.
+Order Date: {order_date_str or 'Unknown'}
+
+Read all printed or handwritten text in the attached court order PDF carefully and return ONLY a valid JSON object:
+{{
+  "coram": "Honourable Judge(s) / Bench name if visible, else empty string",
+  "summary": "Clear, professional 2-3 sentence summary of what the court ordered or recorded.",
+  "has_directions": true or false,
+  "directions": "Exact directions issued by the Court (empty string if none).",
+  "deadline_date": "YYYY-MM-DD deadline if stated or computable from Order Date, else null"
+}}"""
+                parts_payload = [
+                    {"text": ocr_prompt},
+                    {"inline_data": {"mime_type": "application/pdf", "data": b64_pdf}}
+                ]
+                engine_prefix = "Gemini Vision OCR"
+            except Exception as e:
+                print(f"  [Gemini OCR Prep Error]: {e}")
+        if not parts_payload:
+            return rule_based_order_analyzer(text or "", order_date_str)
+    else:
+        focused_text = prepare_order_body(text)[:14000]
+        prompt = f"""You are a specialized legal clerk analyzing a court order from the High Court of Judicature at Patna.
 Order Date: {order_date_str or 'Unknown'}
 
 Here is the text of the court order:
@@ -936,41 +968,49 @@ Output JSON format ONLY:
   "directions": "...",
   "deadline_date": "YYYY-MM-DD"
 }}"""
+        parts_payload = [{"text": prompt}]
 
     models_to_try = ['gemini-2.5-flash', 'gemini-2.0-flash']
     for model_name in models_to_try:
-        try:
-            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-            body = {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {
-                    "temperature": 0.1,
-                    "responseMimeType": "application/json"
+        for attempt in range(2):
+            try:
+                endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+                body = {
+                    "contents": [{"parts": parts_payload}],
+                    "generationConfig": {
+                        "temperature": 0.1,
+                        "responseMimeType": "application/json"
+                    }
                 }
-            }
-            resp = requests.post(endpoint, json=body, timeout=30)
-            if resp.status_code != 200:
-                print(f"  [Gemini REST {model_name} HTTP {resp.status_code}]: {resp.text[:180]}")
-                continue
-            data = resp.json()
-            candidates = data.get("candidates") or []
-            if not candidates:
-                continue
-            parts = candidates[0].get("content", {}).get("parts", [])
-            resp_text = "".join(p.get("text", "") for p in parts).strip()
-            if resp_text.startswith("```"):
-                resp_text = re.sub(r'^```(?:json)?\s*', '', resp_text)
-                resp_text = re.sub(r'\s*```$', '', resp_text)
-            parsed = json.loads(resp_text)
-            return {
-                "gemini_summary": clean_ws(parsed.get("summary", "")) or "Court order summarized.",
-                "has_directions": bool(parsed.get("has_directions", False)),
-                "directions": clean_ws(parsed.get("directions", "")),
-                "deadline_date": parsed.get("deadline_date") or "",
-                "coram": coram
-            }
-        except Exception as e:
-            print(f"  [Gemini REST {model_name} Error]: {e}")
+                resp = requests.post(endpoint, headers=hdrs, json=body, timeout=45)
+                if resp.status_code == 429 and attempt == 0:
+                    time.sleep(2.0)
+                    continue
+                if resp.status_code != 200:
+                    print(f"  [Gemini REST {model_name} HTTP {resp.status_code}]: {resp.text[:180]}")
+                    break
+                data = resp.json()
+                candidates = data.get("candidates") or []
+                if not candidates:
+                    break
+                parts = candidates[0].get("content", {}).get("parts", [])
+                resp_text = "".join(p.get("text", "") for p in parts).strip()
+                if resp_text.startswith("```"):
+                    resp_text = re.sub(r'^```(?:json)?\s*', '', resp_text)
+                    resp_text = re.sub(r'\s*```$', '', resp_text)
+                parsed = json.loads(resp_text)
+                return {
+                    "gemini_summary": clean_ws(parsed.get("summary", "")) or "Court order summarized.",
+                    "has_directions": bool(parsed.get("has_directions", False)),
+                    "directions": clean_ws(parsed.get("directions", "")),
+                    "deadline_date": parsed.get("deadline_date") or "",
+                    "coram": clean_ws(parsed.get("coram", "")) or coram,
+                    "ai_engine": f"{engine_prefix} ({model_name})"
+                }
+            except Exception as e:
+                print(f"  [Gemini REST {model_name} Error]: {e.__class__.__name__}")
+                break
 
     print("  [Gemini] Falling back to enhanced rule-based legal analyzer.")
     return rule_based_order_analyzer(text, order_date_str)
@@ -1018,6 +1058,16 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
             return [], None
 
     documents, ao_filings, orders, judgments, proceedings, form_tokens = parse_status_page(html_text)
+
+    # Guard against soft-error/maintenance/session-expired 200 HTML wiping existing snapshots
+    has_status_markers = (
+        bool(documents or ao_filings or orders or judgments or proceedings)
+        or ('ctl00_MainContent_' in html_text)
+        or ('patna high court' in html_text.lower() and ('case status' in html_text.lower() or 'petitioner' in html_text.lower()))
+    )
+    if not has_status_markers:
+        print(f"  [Skip Snapshot] Unrecognized or soft-error status page for {case_key}")
+        return [], None
 
     is_first_snapshot = (case_key not in snapshots)
     case_snap = snapshots.get(case_key, {
@@ -1112,22 +1162,27 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
             })
 
     # 3. Check New Orders
+    failed_order_keys = set()
     for ord_item in orders:
         if ord_item["key"] not in known_ord_keys and should_emit_item(ord_item.get("order_date")):
             print(f"  [Order Detected]: {case_key} Order No. {ord_item['order_number']} dt. {ord_item['order_date']}")
-            pdf_fname = f"{case_code}_{case_no}_{case_year}_Order_{ord_item['order_number']}.pdf"
+            safe_ord_no = re.sub(r'[^A-Za-z0-9._-]', '_', str(ord_item['order_number'] or '1'))
+            pdf_fname = f"{case_code}_{case_no}_{case_year}_Order_{safe_ord_no}.pdf"
             pdf_path = os.path.join(PDF_DIR, pdf_fname)
             
             extracted_text = ""
             if not os.path.exists(pdf_path) and ord_item.get("button_name"):
                 download_order_pdf(session, status_url, form_tokens, ord_item["button_name"], pdf_path)
             
-            if os.path.exists(pdf_path):
+            has_pdf = os.path.exists(pdf_path)
+            if has_pdf:
                 extracted_text = extract_pdf_text(pdf_path)
+            elif ord_item.get("button_name"):
+                failed_order_keys.add(ord_item["key"])
 
-            analysis = analyze_order_with_gemini(extracted_text, ord_item['order_date'], api_key)
+            analysis = analyze_order_with_gemini(extracted_text, ord_item['order_date'], api_key, pdf_path=pdf_path if has_pdf else None)
             
-            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_ord{ord_item['order_number']}"
+            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_ord{safe_ord_no}"
             title = f"New Court Order Passed (Order No. {ord_item['order_number']})"
             details = f"Order No: {ord_item['order_number']}, Date: {ord_item['order_date']}, Case: {case_key}"
             
@@ -1149,29 +1204,35 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "detected_at": now_iso,
                 "status": "new",
                 "order_url": status_url,
-                "pdf_filename": pdf_fname if os.path.exists(pdf_path) else "",
+                "pdf_filename": pdf_fname if has_pdf else "",
                 "gemini_summary": analysis["gemini_summary"],
                 "has_directions": analysis["has_directions"],
                 "directions": analysis["directions"],
                 "deadline_date": analysis["deadline_date"],
+                "ai_engine": analysis.get("ai_engine", "Legal Rule Analyzer"),
                 "action_required": "Compliance / Next Listing Registration" if analysis["has_directions"] else "Review",
                 "details": details
             })
 
     # 4. Check New Judgments
+    failed_jdg_keys = set()
     for jdg in judgments:
         if jdg["key"] not in known_jdg_keys and should_emit_item(jdg.get("judgment_date")):
-            pdf_fname = f"{case_code}_{case_no}_{case_year}_Judgment_{jdg['judgment_number']}.pdf"
+            safe_jdg_no = re.sub(r'[^A-Za-z0-9._-]', '_', str(jdg['judgment_number'] or '1'))
+            pdf_fname = f"{case_code}_{case_no}_{case_year}_Judgment_{safe_jdg_no}.pdf"
             pdf_path = os.path.join(PDF_DIR, pdf_fname)
             extracted_text = ""
             if not os.path.exists(pdf_path) and jdg.get("button_name"):
                 download_order_pdf(session, status_url, form_tokens, jdg["button_name"], pdf_path)
-            if os.path.exists(pdf_path):
+            has_pdf = os.path.exists(pdf_path)
+            if has_pdf:
                 extracted_text = extract_pdf_text(pdf_path)
+            elif jdg.get("button_name"):
+                failed_jdg_keys.add(jdg["key"])
 
-            analysis = analyze_order_with_gemini(extracted_text, jdg['judgment_date'], api_key)
+            analysis = analyze_order_with_gemini(extracted_text, jdg['judgment_date'], api_key, pdf_path=pdf_path if has_pdf else None)
 
-            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_jdg{jdg['judgment_number']}"
+            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_jdg{safe_jdg_no}"
             new_updates.append({
                 "id": upd_id,
                 "case_type": case_type,
@@ -1191,11 +1252,12 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "detected_at": now_iso,
                 "status": "new",
                 "order_url": status_url,
-                "pdf_filename": pdf_fname if os.path.exists(pdf_path) else "",
+                "pdf_filename": pdf_fname if has_pdf else "",
                 "gemini_summary": analysis["gemini_summary"],
                 "has_directions": analysis["has_directions"],
                 "directions": analysis["directions"],
                 "deadline_date": analysis["deadline_date"],
+                "ai_engine": analysis.get("ai_engine", "Legal Rule Analyzer"),
                 "action_required": "Compliance Review" if analysis["has_directions"] else "Information",
                 "details": f"Judgment No: {jdg['judgment_number']}, Date: {jdg['judgment_date']}"
             })
@@ -1203,9 +1265,9 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
     updated_snap = {
         "documents": [d["key"] for d in documents],
         "ao_filings": [a["key"] for a in ao_filings],
-        "orders": [o["key"] for o in orders],
-        "judgments": [j["key"] for j in judgments],
-        "last_listing_date": proceedings[0]["next_listing_date"] if proceedings else last_listing,
+        "orders": [o["key"] for o in orders if o["key"] not in failed_order_keys],
+        "judgments": [j["key"] for j in judgments if j["key"] not in failed_jdg_keys],
+        "last_listing_date": proceedings[-1]["next_listing_date"] if proceedings else last_listing,
         "last_scanned_at": now_iso
     }
 

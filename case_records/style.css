@@ -538,6 +538,26 @@ label {
   color: var(--border-color);
 }
 
+.cr-mini-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.cr-mini-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.cr-mini-pill.stage  { background: rgba(59, 130, 246, 0.16); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.35); }
+.cr-mini-pill.lcr-ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }
+.cr-mini-pill.lcr-warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
+.cr-mini-pill.defect { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+
 /* ── PRINT MEDIA STYLES ──────────────────────────────────── */
 @media print {
   .no-print { display: none !important; }
@@ -546,6 +566,25 @@ label {
   .data-table th, .data-table td { border-bottom: 1px solid #000 !important; color: #000 !important; padding: 6px 8px !important; }
   .data-table th { background: #f0f0f0 !important; }
   .hc-case-badge, .bundle-badge { background: none !important; border: none !important; color: #000 !important; font-weight: bold !important; padding: 0 !important; }
+  body.printing-details-modal .navbar,
+  body.printing-details-modal .kpi-grid,
+  body.printing-details-modal .controls-card,
+  body.printing-details-modal .table-card { display: none !important; }
+  body.printing-details-modal #detailsModal {
+    position: static !important;
+    display: block !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+  body.printing-details-modal #detailsModal .modal-card {
+    box-shadow: none !important;
+    border: none !important;
+    background: #fff !important;
+    color: #000 !important;
+    max-height: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
 }
 
 /* ── RESPONSIVE LAYOUT (FIX FOR MODAL / MOBILE) ──────────────── */
