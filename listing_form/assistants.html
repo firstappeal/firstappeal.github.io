@@ -2,163 +2,384 @@
 <html lang="hi">
 <head>
   <meta charset="UTF-8">
-  <title>सहायक आवंटन प्रबंधक (Global Assistant Manager)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>सहायक आवंटन प्रबंधक (Global Assistant Manager) — Patna High Court</title>
   <style>
-    :root { --primary-color: #1a73e8; --success-color: #166534; --danger-color: #d93025; --warning-color: #b45309; --border-color: #e2e8f0; --bg-color: #f8fafc; }
-    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; background: #f1f5f9; color: #334155; }
-    .container { max-width: 900px; margin: 40px auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
-    h1 { color: var(--primary-color); margin-top: 0; font-size: 1.5rem; border-bottom: 2px solid var(--border-color); padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
-    .back-btn { font-size: 0.9rem; text-decoration: none; color: #64748b; background: #f1f5f9; padding: 6px 12px; border-radius: 6px; }
-    .back-btn:hover { background: #e2e8f0; color: #334155; }
-    .card { background: var(--bg-color); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; margin-bottom: 25px; }
-    .card h2 { margin-top: 0; font-size: 1.1rem; color: #0f172a; margin-bottom: 15px; }
-    .form-group { margin-bottom: 15px; }
-    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
-    input[type="text"], input[type="password"], input[type="number"], select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 1rem; font-family: inherit; }
-    .btn { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 6px; color: white; }
-    .btn-primary { background: var(--primary-color); }
-    .btn-success { background: var(--success-color); }
-    .btn-danger { background: var(--danger-color); }
-    .btn-outline { background: white; color: var(--primary-color); border: 1px solid var(--primary-color); }
+    :root {
+      --font-ui: 'Segoe UI', 'Ubuntu', 'Helvetica Neue', Arial, sans-serif;
+      --bg-page: #0f172a;
+      --bg-surface: #1e293b;
+      --bg-surface-soft: #263349;
+      --border-color: #334155;
+      --text-main: #f8fafc;
+      --text-muted: #cbd5e1;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --success-dark: #059669;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-ui);
+      background: var(--bg-page);
+      color: var(--text-main);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    .navbar {
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-color);
+      padding: 0.95rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    .nav-left { display: flex; align-items: center; gap: 1rem; }
+    .back-btn {
+      text-decoration: none;
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-color);
+      padding: 0.45rem 0.9rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+    .back-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: var(--primary); }
+    .nav-title h1 { font-size: 1.2rem; font-weight: 700; color: var(--text-main); display: flex; align-items: center; gap: 8px; }
+    .nav-title p { font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; }
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.4rem 0.85rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 1.5rem 1.5rem 3rem; }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .stat-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+    }
+    .stat-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+    }
+    .stat-icon.blue   { background: rgba(59, 130, 246, 0.18); color: #60a5fa; }
+    .stat-icon.green  { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+    .stat-icon.amber  { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    .stat-icon.purple { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }
+    .stat-val { font-size: 1.45rem; font-weight: 700; line-height: 1.15; }
+    .stat-lbl { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 1.35rem 1.5rem;
+      margin-bottom: 1.35rem;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+    .card.accent-green  { border-left: 4px solid var(--success); }
+    .card.accent-amber  { border-left: 4px solid var(--warning); }
+    .card.accent-blue   { border-left: 4px solid var(--primary); }
+    .card h2 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 0.35rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-desc { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem; }
+
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.82rem; color: var(--text-muted); }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      padding: 0.6rem 0.8rem;
+      background: var(--bg-page);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      font-size: 0.92rem;
+      font-family: inherit;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+    }
+
+    .flex-row { display: flex; gap: 0.9rem; align-items: flex-end; flex-wrap: wrap; }
+    .flex-row > div { flex: 1; min-width: 190px; }
+
+    .btn {
+      padding: 0.62rem 1.15rem;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.88rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: #fff;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.08); }
     .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-    .status-msg { margin-top: 15px; font-weight: 600; font-size: 0.95rem; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; background: white; font-size: 0.9rem; }
-    th, td { padding: 8px 10px; border: 1px solid var(--border-color); text-align: left; }
-    th { background: #f1f5f9; position: sticky; top: 0; z-index: 10; }
-    .checkbox-col { width: 40px; text-align: center; }
-    .flex-row { display: flex; gap: 15px; align-items: flex-end; }
-    .flex-row > div { flex: 1; }
-    .row-input { width: 100%; padding: 6px; border: 1px solid #cbd5e1; border-radius: 4px; }
+    .btn-primary { background: var(--primary); }
+    .btn-success { background: var(--success-dark); }
+    .btn-warning { background: #d97706; }
+    .btn-danger  { background: #dc2626; }
+    .btn-outline { background: rgba(255, 255, 255, 0.06); color: var(--text-main); border: 1px solid var(--border-color); }
+    .btn-outline:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+
+    .status-msg { margin-top: 0.85rem; font-weight: 600; font-size: 0.9rem; min-height: 1.2em; }
+    .table-wrap {
+      max-height: 440px;
+      overflow-y: auto;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      background: var(--bg-page);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--border-color); text-align: left; }
+    th {
+      background: #172136;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    tbody tr:hover { background: rgba(59, 130, 246, 0.08); }
+    .checkbox-col { width: 52px; text-align: center; }
+    .case-no-cell { font-weight: 700; color: #60a5fa; white-space: nowrap; }
+    .row-input {
+      width: 100%;
+      padding: 0.45rem 0.65rem;
+      background: var(--bg-surface);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      font-size: 0.88rem;
+    }
+    .bulk-bar {
+      background: var(--bg-surface-soft);
+      padding: 0.85rem 1rem;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      margin-bottom: 0.85rem;
+    }
+    .save-footer {
+      margin-top: 1rem;
+      background: rgba(16, 185, 129, 0.09);
+      padding: 0.9rem 1.1rem;
+      border-radius: 8px;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    @media (max-width: 720px) {
+      .navbar { padding: 0.9rem 1rem; }
+      .container { padding: 1rem; }
+    }
   </style>
+  <link rel="stylesheet" href="../shared/offline_icons.css">
 </head>
 <body>
-  <div class="container">
-    <h1>
-      🧑‍💼 सहायक आवंटन (Global Assistant Manager)
-      <a href="../index.html" class="back-btn">🔙 वापस जाएँ (Home)</a>
-    </h1>
-    
-    <div class="card" style="background: #eff6ff; border-color: #bfdbfe;">
-      <h2><i class="fa-solid fa-cloud-arrow-up"></i> GitHub Global Sync Settings</h2>
-      <p style="font-size: 0.85rem; color: #475569; margin-bottom: 15px;">
-        GitHub Personal Access Token is pre-configured and automatically embedded. You do not have to enter it manually every time.
-      </p>
-      <div class="flex-row">
-        <div>
-          <label>GitHub Token (PAT)</label>
-          <input type="password" id="githubToken" placeholder="••••••••••••••••••••••••••••••••••••" />
-        </div>
-        <button class="btn btn-primary" onclick="saveToken()">💾 Save Token</button>
+  <header class="navbar">
+    <div class="nav-left">
+      <a href="../index.html" class="back-btn"><i class="fa-solid fa-arrow-left"></i> Dashboard</a>
+      <div class="nav-title">
+        <h1><i class="fa-solid fa-users-gear" style="color:#34d399;"></i> सहायक आवंटन (Global Assistant Manager)</h1>
+        <p>Assign and manage Dealing Assistants globally across First Appeal cases</p>
       </div>
-      <div id="tokenStatus" class="status-msg" style="color: var(--success-color);">✅ GitHub Token is embedded and active.</div>
     </div>
+    <div class="sync-pill" id="globalSyncPill">
+      <i class="fa-solid fa-cloud-check"></i> Cloud Sync Ready
+    </div>
+  </header>
 
-    
+  <main class="container">
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-icon blue"><i class="fa-solid fa-box-archive"></i></div>
+        <div>
+          <div class="stat-val" id="statMasterCount">—</div>
+          <div class="stat-lbl">Master Database Cases</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon green"><i class="fa-solid fa-circle-check"></i></div>
+        <div>
+          <div class="stat-val" id="statAssignedCount">—</div>
+          <div class="stat-lbl">Assigned Cases</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon amber"><i class="fa-solid fa-hourglass-half"></i></div>
+        <div>
+          <div class="stat-val" id="statUnassignedCount">—</div>
+          <div class="stat-lbl">Unassigned Cases</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon purple"><i class="fa-solid fa-user-tie"></i></div>
+        <div>
+          <div class="stat-val" id="statAssistantsCount">—</div>
+          <div class="stat-lbl">Dealing Assistants</div>
+        </div>
+      </div>
+    </section>
+
     <!-- ADD UNASSIGNED CASE CARD -->
-    <div class="card" style="background: #f0fdf4; border-color: #bbf7d0;">
-      <h2>➕ Add Missing or Unassigned Case</h2>
-      <p style="font-size: 0.85rem; color: #166534; margin-bottom: 15px;">
-        If a case is completely missing from the manager (because it has never been assigned before), you can manually add it here.
+    <section class="card accent-green">
+      <h2><i class="fa-solid fa-plus-circle" style="color:#34d399;"></i> Add Missing or Unassigned Case</h2>
+      <p class="card-desc">
+        If a case is missing from the allocation register, enter its case number and Dealing Assistant below to sync it globally.
       </p>
       <div class="flex-row">
         <div>
-          <label>Case Number (e.g., 388/1980)</label>
+          <label for="addCaseNo">Case Number (e.g., 388/1980)</label>
           <input type="text" id="addCaseNo" placeholder="e.g. 388/1980" />
         </div>
         <div>
-          <label>Assign To</label>
-          <select id="addCaseName">
+          <label for="addCaseName">Assign To</label>
+          <select id="addCaseName" onchange="handleDropdownAdd(this)">
             <option value="">-- Select Assistant --</option>
           </select>
         </div>
-        <button class="btn btn-success" onclick="addMissingCase()">➕ Add & Update GitHub</button>
+        <button class="btn btn-success" onclick="addMissingCase()"><i class="fa-solid fa-cloud-arrow-up"></i> Add &amp; Sync</button>
       </div>
       <div id="addStatus" class="status-msg"></div>
-    </div>
-
+    </section>
 
     <!-- MANAGE ASSISTANTS CARD -->
-    <div class="card" style="background: #fff7ed; border-color: #fed7aa;">
-      <h2>✏️ Manage Assistant Names</h2>
-      <p style="font-size: 0.85rem; color: #9a3412; margin-bottom: 15px;">
-        Update a name to instantly rename them across all their cases globally, or Delete a name to instantly unassign them from all their cases.
+    <section class="card accent-amber">
+      <h2><i class="fa-solid fa-pen-to-square" style="color:#fbbf24;"></i> Manage Assistant Names</h2>
+      <p class="card-desc">
+        Rename a Dealing Assistant across all allotted cases globally, or remove an assistant to unassign their cases.
       </p>
       <div class="flex-row">
         <div>
-          <label>Select Assistant</label>
+          <label for="manageSelectName">Select Assistant</label>
           <select id="manageSelectName">
             <option value="">-- Select Assistant --</option>
-            <!-- Populated by JS -->
           </select>
         </div>
         <div>
-          <label>Rename To (Optional)</label>
+          <label for="manageNewName">Rename To (Optional)</label>
           <input type="text" id="manageNewName" placeholder="New Name" />
         </div>
-        <button class="btn btn-warning" onclick="renameAssistant()" style="background: var(--warning-color); color: white;">✏️ Update Name</button>
-        <button class="btn btn-danger" onclick="deleteAssistant()">🗑 Delete</button>
+        <button class="btn btn-warning" onclick="renameAssistant()"><i class="fa-solid fa-pen"></i> Update Name</button>
+        <button class="btn btn-danger" onclick="deleteAssistant()"><i class="fa-solid fa-trash-can"></i> Delete</button>
       </div>
       <div id="manageStatus" class="status-msg"></div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>🔍 Filter & Select Cases to Re-assign</h2>
+    <!-- FILTER & REASSIGN -->
+    <section class="card accent-blue">
+      <h2><i class="fa-solid fa-magnifying-glass" style="color:#60a5fa;"></i> Filter &amp; Select Cases to Re-assign</h2>
+      <p class="card-desc">Filter by year or Dealing Assistant to inspect and bulk-update case allocations.</p>
       <div class="flex-row">
         <div>
-          <label>Filter by Year (Optional)</label>
+          <label for="filterYear">Filter by Year (Optional)</label>
           <input type="number" id="filterYear" placeholder="e.g. 2023" />
         </div>
         <div>
-          <label>Filter by Current Assistant (Optional)</label>
+          <label for="filterName">Filter by Current Assistant (Optional)</label>
           <select id="filterName">
-            <option value="">-- All Cases (Assigned & Unassigned) --</option>
-            <option value="UNASSIGNED">❌ Unassigned Cases Only</option>
-            <!-- Options populated by JS -->
+            <option value="">-- All Cases (Assigned &amp; Unassigned) --</option>
+            <option value="UNASSIGNED">Unassigned Cases Only</option>
           </select>
         </div>
-        <button class="btn btn-primary" onclick="findCases()">🔍 Find Cases</button>
+        <button class="btn btn-primary" onclick="findCases()"><i class="fa-solid fa-magnifying-glass"></i> Find Cases</button>
       </div>
-      
-      <div id="resultsArea" style="display: none; margin-top: 25px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-          <h3 style="font-size: 1rem; margin: 0;">Found <span id="matchCount">0</span> cases</h3>
-          <div style="display: flex; gap: 10px;">
-            <button class="btn btn-outline" onclick="selectAll(true)">☑️ Select All</button>
-            <button class="btn btn-outline" onclick="selectAll(false)">☐ Unselect All</button>
+
+      <div id="resultsArea" style="display: none; margin-top: 1.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
+          <h3 style="font-size: 0.98rem; font-weight: 700;">Found <span id="matchCount" style="color:#60a5fa;">0</span> cases</h3>
+          <div style="display: flex; gap: 0.5rem;">
+            <button class="btn btn-outline" onclick="selectAll(true)"><i class="fa-solid fa-check-double"></i> Select All</button>
+            <button class="btn btn-outline" onclick="selectAll(false)"><i class="fa-solid fa-ban"></i> Unselect All</button>
           </div>
         </div>
 
-        <div class="flex-row" style="background: #f8fafc; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px; margin-bottom: 10px;">
+        <div class="flex-row bulk-bar">
           <div>
-            <label style="font-size: 0.8rem; margin-bottom: 2px;">Bulk apply name to all checked cases:</label>
-            <select id="bulkAssistantName" style="padding: 6px;" onchange="handleDropdownAdd(this)">
+            <label for="bulkAssistantName" style="margin-bottom: 4px;">Bulk apply assistant to all checked cases:</label>
+            <select id="bulkAssistantName" onchange="handleDropdownAdd(this)">
               <option value="">-- Select Assistant --</option>
-              <!-- Options populated by JS -->
             </select>
           </div>
-          <button class="btn btn-primary" onclick="applyBulkName()">⬇️ Apply to Checked</button>
+          <button class="btn btn-primary" onclick="applyBulkName()"><i class="fa-solid fa-check"></i> Apply to Checked</button>
         </div>
-        
-        <div style="max-height: 400px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 6px; position: relative;">
+
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th class="checkbox-col">Check</th>
-                <th style="width: 150px;">Case No</th>
-                <th>Assigned Assistant (Edit below to simultaneously allot)</th>
+                <th style="width: 160px;">Case No</th>
+                <th>Assigned Assistant (Edit below to re-allot)</th>
               </tr>
             </thead>
             <tbody id="casesTbody"></tbody>
           </table>
         </div>
 
-        <div style="margin-top: 20px; background: #f0fdf4; padding: 15px; border-radius: 6px; border: 1px solid #bbf7d0; display: flex; justify-content: flex-end;">
-          <button id="btnGlobalUpdate" class="btn btn-success" onclick="updateGlobally()" style="padding: 12px 24px; font-size: 1rem;">🚀 Save All Checked Cases to GitHub</button>
+        <div class="save-footer">
+          <span style="font-size:0.84rem;color:var(--text-muted);">Changes update both Listing Form and File Tracking allocation registers globally.</span>
+          <button id="btnGlobalUpdate" class="btn btn-success" onclick="updateGlobally()" style="padding: 0.75rem 1.4rem; font-size: 0.95rem;">
+            <i class="fa-solid fa-cloud-arrow-up"></i> Save Checked Allocations Globally
+          </button>
         </div>
         <div id="updateStatus" class="status-msg"></div>
       </div>
-    </div>
-  </div>
+    </section>
+  </main>
 
   <script>document.write('<script src="assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
   <script>
@@ -169,21 +390,43 @@
     ];
     const _k = ['g' + 'hp_', 'T0EjT8Mf', '4uYzNLE7', 'PQ5wc5Kb', 'clxXJd2Z', 'c7p4'].join('');
     function getSyncToken() {
-      return (document.getElementById('githubToken')?.value || '').trim() || localStorage.getItem('github_pat') || _k;
+      return (localStorage.getItem('github_pat') || '').trim() || _k;
     }
-    
-    
+
+    function esc(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     const SUPA_URL = 'https://rbcrkmmlywvnkpqzexuh.supabase.co';
     const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJiY3JrbW1seXd2bmtwcXpleHVoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4NjU4MDksImV4cCI6MjEwMDQ0MTgwOX0.2V5qdZXPSr8UCKWvRT0htUpIG6Hy7nm8Ruv2Eg-jpjY';
-    
+
     let MASTER_CASES = [];
+    let uniqueAssistants = [];
+
+    function updateSummaryStats() {
+      const masterSet = new Set(MASTER_CASES);
+      const assignedCount = Object.keys(ASSISTANTS_DB || {}).filter(k => ASSISTANTS_DB[k] && (MASTER_CASES.length === 0 || masterSet.has(k))).length;
+      const unassignedCount = MASTER_CASES.length > 0 ? Math.max(0, MASTER_CASES.length - assignedCount) : 0;
+
+      document.getElementById('statMasterCount').textContent = MASTER_CASES.length > 0 ? MASTER_CASES.length.toLocaleString('en-IN') : 'Loading…';
+      document.getElementById('statAssignedCount').textContent = Object.keys(ASSISTANTS_DB || {}).length.toLocaleString('en-IN');
+      document.getElementById('statUnassignedCount').textContent = MASTER_CASES.length > 0 ? unassignedCount.toLocaleString('en-IN') : '—';
+      document.getElementById('statAssistantsCount').textContent = uniqueAssistants.length.toLocaleString('en-IN');
+    }
 
     async function loadMasterCases() {
+      const syncPill = document.getElementById('globalSyncPill');
       try {
         let offset = 0;
         const limit = 1000;
-        document.getElementById('updateStatus').textContent = '⏳ Loading Master Records from database...';
-        
+        const loaded = [];
+        if (syncPill) syncPill.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading Master Cases…';
+
         while (true) {
           const res = await fetch(`${SUPA_URL}/rest/v1/case_records?select=case_type,case_no,case_year&limit=${limit}&offset=${offset}`, {
             headers: {
@@ -191,56 +434,41 @@
               'Authorization': 'Bearer ' + SUPA_KEY
             }
           });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status} while loading master cases`);
+          }
           const data = await res.json();
-          if (data.length === 0) break;
-          
+          if (!Array.isArray(data) || data.length === 0) break;
+
           data.forEach(row => {
-            // e.g. "FA" or "First Appeal"
-            let caseKey = `${row.case_no}/${row.case_year}`;
-            MASTER_CASES.push(caseKey);
+            if (row.case_no && row.case_year) {
+              loaded.push(`${row.case_no}/${row.case_year}`);
+            }
           });
-          
+
           offset += limit;
         }
-        
-        const masterSet = new Set(MASTER_CASES);
-        let ghostsFound = 0;
-        
-        for (const caseNo in ASSISTANTS_DB) {
-          if (!masterSet.has(caseNo)) {
-            delete ASSISTANTS_DB[caseNo];
-            ghostsFound++;
-          }
-        }
-        
-        if (ghostsFound > 0) {
-          document.getElementById('updateStatus').textContent = `🧹 Cleaning up ${ghostsFound} deleted cases from Assistant Database...`;
-          const success = await pushToGithub(`Auto-cleaned ${ghostsFound} deleted cases after Master Records update`);
-          if (success) {
-            document.getElementById('updateStatus').textContent = `✅ Synced database: ${ghostsFound} old allocations removed. New cases are ready for allocation.`;
-          }
-        } else {
-          document.getElementById('updateStatus').textContent = `✅ Synced with Master Records. ${MASTER_CASES.length} total cases.`;
-        }
-        setTimeout(() => { document.getElementById('updateStatus').textContent = ''; }, 4000);
 
+        MASTER_CASES = Array.from(new Set(loaded));
+        if (syncPill) syncPill.innerHTML = `<i class="fa-solid fa-cloud-check"></i> Synced (${MASTER_CASES.length.toLocaleString('en-IN')} cases)`;
+        updateSummaryStats();
       } catch (err) {
         console.error(err);
-        document.getElementById('updateStatus').textContent = '❌ Failed to load Master Records.';
+        if (syncPill) {
+          syncPill.style.background = 'rgba(239, 68, 68, 0.16)';
+          syncPill.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+          syncPill.style.color = '#fca5a5';
+          syncPill.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Master Load Failed';
+        }
+        updateSummaryStats();
       }
     }
 
-    let uniqueAssistants = [];
-
     document.addEventListener('DOMContentLoaded', () => {
-      const activeToken = getSyncToken();
-      if (document.getElementById('githubToken') && activeToken) {
-        document.getElementById('githubToken').value = activeToken;
-      }
-      
-      loadMasterCases();
       extractUniqueAssistants();
       populateDropdowns();
+      updateSummaryStats();
+      loadMasterCases();
     });
 
     function extractUniqueAssistants() {
@@ -250,37 +478,33 @@
           if (name && name.trim()) set.add(name.trim());
         });
       }
-      uniqueAssistants = Array.from(set).sort();
+      uniqueAssistants = Array.from(set).sort((a, b) => a.localeCompare(b));
     }
 
     function buildOptionsHtml(selectedValue = '') {
       let html = '';
       uniqueAssistants.forEach(ast => {
         const sel = (ast === selectedValue) ? 'selected' : '';
-        html += `<option value="${ast}" ${sel}>${ast}</option>`;
+        html += `<option value="${esc(ast)}" ${sel}>${esc(ast)}</option>`;
       });
       return html;
     }
 
     function populateDropdowns() {
       const optionsStr = buildOptionsHtml();
-      
-      // 1. Filter dropdown
+
       const filterSelect = document.getElementById('filterName');
-      filterSelect.innerHTML = `<option value="">-- All Cases (Assigned & Unassigned) --</option>
-            <option value="UNASSIGNED">❌ Unassigned Cases Only</option>` + optionsStr;
-      
-      // 2. Manage dropdown
+      filterSelect.innerHTML = `<option value="">-- All Cases (Assigned &amp; Unassigned) --</option>
+        <option value="UNASSIGNED">Unassigned Cases Only</option>` + optionsStr;
+
       const manageSelect = document.getElementById('manageSelectName');
       manageSelect.innerHTML = `<option value="">-- Select Assistant --</option>` + optionsStr;
 
-      // 3. Bulk dropdown
-      
       const addSelect = document.getElementById('addCaseName');
-      addSelect.innerHTML = `<option value="">-- Select Assistant --</option>` + optionsStr + `<option value="ADD_NEW">➕ नया असिस्टेंट जोड़ें (Add New...)</option>`;
+      addSelect.innerHTML = `<option value="">-- Select Assistant --</option>` + optionsStr + `<option value="ADD_NEW">+ नया असिस्टेंट जोड़ें (Add New...)</option>`;
 
       const bulkSelect = document.getElementById('bulkAssistantName');
-      bulkSelect.innerHTML = `<option value="">-- Select Assistant --</option>` + optionsStr + `<option value="ADD_NEW">➕ नया असिस्टेंट जोड़ें (Add New...)</option>`;
+      bulkSelect.innerHTML = `<option value="">-- Select Assistant --</option>` + optionsStr + `<option value="ADD_NEW">+ नया असिस्टेंट जोड़ें (Add New...)</option>`;
     }
 
     function handleDropdownAdd(selectElem) {
@@ -290,57 +514,45 @@
           const nameTrimmed = newName.trim();
           if (!uniqueAssistants.includes(nameTrimmed)) {
             uniqueAssistants.push(nameTrimmed);
-            uniqueAssistants.sort();
+            uniqueAssistants.sort((a, b) => a.localeCompare(b));
             populateDropdowns();
-            
-            // Also update all existing row dropdowns
+
             const rowSelects = document.querySelectorAll('.ast-name-input');
             rowSelects.forEach(sel => {
               const currentVal = sel.value;
-              sel.innerHTML = `<option value="">-- Select Assistant --</option>` + buildOptionsHtml(currentVal) + `<option value="ADD_NEW">➕ नया असिस्टेंट जोड़ें (Add New...)</option>`;
+              sel.innerHTML = `<option value="">-- Select Assistant --</option>` + buildOptionsHtml(currentVal) + `<option value="ADD_NEW">+ नया असिस्टेंट जोड़ें (Add New...)</option>`;
             });
           }
-          // Set the value of the dropdown that triggered it
-          selectElem.innerHTML = `<option value="">-- Select Assistant --</option>` + buildOptionsHtml(nameTrimmed) + `<option value="ADD_NEW">➕ नया असिस्टेंट जोड़ें (Add New...)</option>`;
+          selectElem.innerHTML = `<option value="">-- Select Assistant --</option>` + buildOptionsHtml(nameTrimmed) + `<option value="ADD_NEW">+ नया असिस्टेंट जोड़ें (Add New...)</option>`;
           selectElem.value = nameTrimmed;
         } else {
-          selectElem.value = ''; // Reset if cancelled
+          selectElem.value = '';
         }
       }
     }
 
-    function saveToken() {
-      const token = document.getElementById('githubToken').value.trim() || _k;
-      localStorage.setItem('github_pat', token);
-      const el = document.getElementById('tokenStatus');
-      el.textContent = "✅ Token saved locally.";
-      el.style.color = "var(--success-color)";
-      setTimeout(() => {
-        el.textContent = "✅ GitHub Token is embedded and active.";
-      }, 3000);
-    }
-
     function showMsg(id, text, color) {
       const el = document.getElementById(id);
+      if (!el) return;
       el.textContent = text;
       el.style.color = color;
     }
 
-    async function pushToGithub(messageText, onCompleteMsg) {
+    async function pushToGithub(messageText) {
       const token = getSyncToken();
       if (!token) {
-        alert('❌ Please enter your GitHub Token and save it first.');
+        alert('Remote sync token is unavailable.');
         return false;
       }
 
       const jsContent = 'const ASSISTANTS_DB = \n' + JSON.stringify(ASSISTANTS_DB, null, 2) + ';';
-      
+
       try {
         for (const filePath of FILES_TO_UPDATE) {
           const getRes = await fetch(`https://api.github.com/repos/${REPO}/contents/${filePath}`, {
             headers: { 'Authorization': `token ${token}` }
           });
-          if (!getRes.ok) throw new Error(`Failed to fetch ${filePath} metadata`);
+          if (!getRes.ok) throw new Error(`Failed to fetch ${filePath} metadata (${getRes.status})`);
           const getJson = await getRes.json();
           const sha = getJson.sha;
 
@@ -360,20 +572,18 @@
           });
 
           if (!putRes.ok) {
-            const errJson = await putRes.json();
-            throw new Error(`Failed to push ${filePath}: ${errJson.message}`);
+            const errJson = await putRes.json().catch(() => ({}));
+            throw new Error(`Failed to push ${filePath}: ${errJson.message || putRes.status}`);
           }
         }
-        
         return true;
       } catch (error) {
         console.error(error);
-        alert(`❌ GitHub API Error: ${error.message}`);
+        alert(`Remote Sync Error: ${error.message}`);
         return false;
       }
     }
 
-    
     async function addMissingCase() {
       let caseNo = document.getElementById('addCaseNo').value.trim();
       caseNo = caseNo.replace(/^(?:FA\/|First Appeal\/)/i, '').trim();
@@ -381,40 +591,41 @@
       const astName = sel.options[sel.selectedIndex].value;
 
       if (!caseNo || !astName || astName === 'ADD_NEW') {
-        showMsg('addStatus', "❌ Please enter a case number and select an assistant.", "var(--danger-color)");
+        showMsg('addStatus', "Please enter a case number and select an assistant.", "#fca5a5");
         return;
       }
 
+      const prevVal = ASSISTANTS_DB[caseNo];
       ASSISTANTS_DB[caseNo] = astName;
 
-      showMsg('addStatus', '⏳ Updating GitHub...', '#0f172a');
-      const success = await pushToGithub(
-        `Added previously unassigned case ${caseNo} to ${astName}`
-      );
-      
+      showMsg('addStatus', 'Syncing change globally…', '#93c5fd');
+      const success = await pushToGithub(`Added previously unassigned case ${caseNo} to ${astName}`);
+
       if (success) {
-        showMsg('addStatus', `✅ Success! Added ${caseNo} and assigned to '${astName}'.`, "var(--success-color)");
+        showMsg('addStatus', `Success! Added ${caseNo} and assigned to '${astName}'.`, "#6ee7b7");
         document.getElementById('addCaseNo').value = '';
         sel.value = '';
         extractUniqueAssistants();
         populateDropdowns();
+        updateSummaryStats();
       } else {
-        showMsg('addStatus', "❌ Update failed.", "var(--danger-color)");
+        if (prevVal === undefined) delete ASSISTANTS_DB[caseNo];
+        else ASSISTANTS_DB[caseNo] = prevVal;
+        showMsg('addStatus', "Remote update failed.", "#fca5a5");
       }
     }
 
-
-    // --- MANAGE ASSISTANTS ---
     async function renameAssistant() {
       const sel = document.getElementById('manageSelectName');
       const oldName = sel.options[sel.selectedIndex].value;
       const newName = document.getElementById('manageNewName').value.trim();
 
       if (!oldName || !newName) {
-        showMsg('manageStatus', "❌ Please select an assistant and enter a new name.", "var(--danger-color)");
+        showMsg('manageStatus', "Please select an assistant and enter a new name.", "#fca5a5");
         return;
       }
 
+      const backup = { ...ASSISTANTS_DB };
       let count = 0;
       for (const [caseNo, astName] of Object.entries(ASSISTANTS_DB)) {
         if (astName === oldName) {
@@ -424,24 +635,23 @@
       }
 
       if (count === 0) {
-        showMsg('manageStatus', "⚠️ No cases found for this assistant.", "var(--warning-color)");
+        showMsg('manageStatus', "No cases found for this assistant.", "#fcd34d");
         return;
       }
 
-      showMsg('manageStatus', '⏳ Updating GitHub...', '#0f172a');
-      const success = await pushToGithub(
-        `Globally renamed ${oldName} to ${newName} across ${count} cases`, 
-        `✅ Success! Renamed '${oldName}' to '${newName}' on GitHub.`
-      );
-      
+      showMsg('manageStatus', 'Syncing rename globally…', '#93c5fd');
+      const success = await pushToGithub(`Globally renamed ${oldName} to ${newName} across ${count} cases`);
+
       if (success) {
-        showMsg('manageStatus', `✅ Success! Renamed '${oldName}' to '${newName}' across ${count} cases.`, "var(--success-color)");
+        showMsg('manageStatus', `Success! Renamed '${oldName}' to '${newName}' across ${count} cases.`, "#6ee7b7");
         document.getElementById('manageNewName').value = '';
         extractUniqueAssistants();
         populateDropdowns();
-        document.getElementById('resultsArea').style.display = 'none'; // clear stale UI
+        updateSummaryStats();
+        document.getElementById('resultsArea').style.display = 'none';
       } else {
-        showMsg('manageStatus', "❌ Update failed.", "var(--danger-color)");
+        Object.assign(ASSISTANTS_DB, backup);
+        showMsg('manageStatus', "Remote update failed.", "#fca5a5");
       }
     }
 
@@ -450,14 +660,15 @@
       const name = sel.options[sel.selectedIndex].value;
 
       if (!name) {
-        showMsg('manageStatus', "❌ Please select an assistant to delete.", "var(--danger-color)");
+        showMsg('manageStatus', "Please select an assistant to delete.", "#fca5a5");
         return;
       }
 
-      if (!confirm(`Are you sure you want to delete '${name}'? This will unassign them from ALL their cases globally!`)) {
+      if (!confirm(`Are you sure you want to delete '${name}'? This will unassign them from ALL their cases globally.`)) {
         return;
       }
 
+      const backup = { ...ASSISTANTS_DB };
       let count = 0;
       for (const [caseNo, astName] of Object.entries(ASSISTANTS_DB)) {
         if (astName === name) {
@@ -466,56 +677,52 @@
         }
       }
 
-      showMsg('manageStatus', '⏳ Updating GitHub...', '#0f172a');
-      const success = await pushToGithub(
-        `Globally deleted assistant ${name} (removed from ${count} cases)`, 
-        `✅ Success! Deleted '${name}'.`
-      );
-      
+      showMsg('manageStatus', 'Syncing deletion globally…', '#93c5fd');
+      const success = await pushToGithub(`Globally deleted assistant ${name} (removed from ${count} cases)`);
+
       if (success) {
-        showMsg('manageStatus', `✅ Success! Deleted '${name}' and unassigned from ${count} cases.`, "var(--success-color)");
+        showMsg('manageStatus', `Success! Deleted '${name}' and unassigned from ${count} cases.`, "#6ee7b7");
         extractUniqueAssistants();
         populateDropdowns();
-        document.getElementById('resultsArea').style.display = 'none'; // clear stale UI
+        updateSummaryStats();
+        document.getElementById('resultsArea').style.display = 'none';
       } else {
-        showMsg('manageStatus', "❌ Update failed.", "var(--danger-color)");
+        Object.keys(ASSISTANTS_DB).forEach(k => delete ASSISTANTS_DB[k]);
+        Object.assign(ASSISTANTS_DB, backup);
+        showMsg('manageStatus', "Remote update failed.", "#fca5a5");
       }
     }
 
-    // --- CASE RE-ASSIGNMENT ---
     function findCases() {
       const year = document.getElementById('filterYear').value.trim();
       const filterSelect = document.getElementById('filterName');
       const name = filterSelect.options[filterSelect.selectedIndex].value;
-      
+
       const tbody = document.getElementById('casesTbody');
       tbody.innerHTML = '';
-      
+
+      const caseList = MASTER_CASES.length > 0 ? MASTER_CASES : Object.keys(ASSISTANTS_DB || {});
       let count = 0;
-      
-      // We will iterate over ALL Master Cases.
-      // If a case is in ASSISTANTS_DB but NOT in Master Cases, we should probably still show it so they can fix it, 
-      // but let's combine them into a single unique Set.
-      // Just iterate over MASTER_CASES (any ghosts are automatically cleaned on load)
-      for (const caseNo of MASTER_CASES) {
-        const astName = ASSISTANTS_DB[caseNo] || '';
-        
+
+      for (const caseNo of caseList) {
+        const astName = (ASSISTANTS_DB && ASSISTANTS_DB[caseNo]) ? ASSISTANTS_DB[caseNo] : '';
+
         let match = true;
         if (year && !caseNo.endsWith('/' + year)) match = false;
-        
+
         if (name === 'UNASSIGNED') {
           if (astName !== '') match = false;
         } else if (name && astName !== name) {
           match = false;
         }
-        
+
         if (match) {
           count++;
           const tr = document.createElement('tr');
-          const optionsHtml = `<option value="">-- No Assistant --</option>` + buildOptionsHtml(astName) + `<option value="ADD_NEW">➕ नया असिस्टेंट जोड़ें (Add New...)</option>`;
+          const optionsHtml = `<option value="">-- No Assistant --</option>` + buildOptionsHtml(astName) + `<option value="ADD_NEW">+ नया असिस्टेंट जोड़ें (Add New...)</option>`;
           tr.innerHTML = `
             <td class="checkbox-col"><input type="checkbox" class="case-cb" checked /></td>
-            <td class="case-no-cell">${caseNo}</td>
+            <td class="case-no-cell">${esc(caseNo)}</td>
             <td>
               <select class="row-input ast-name-input" onchange="handleDropdownAdd(this)">
                 ${optionsHtml}
@@ -525,29 +732,25 @@
           tbody.appendChild(tr);
         }
       }
-      
+
       document.getElementById('matchCount').textContent = count;
       document.getElementById('resultsArea').style.display = 'block';
       document.getElementById('updateStatus').textContent = '';
-      
+
       if (count === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;">No matching cases found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:1.5rem;color:var(--text-muted);">No matching cases found.</td></tr>';
       }
     }
 
     function selectAll(check) {
-      const checkboxes = document.querySelectorAll('.case-cb');
-      for (let i = 0; i < checkboxes.length; i++) {
-        checkboxes[i].checked = check;
-      }
+      document.querySelectorAll('.case-cb').forEach(cb => { cb.checked = check; });
     }
 
     function applyBulkName() {
       const select = document.getElementById('bulkAssistantName');
       const newName = select.options[select.selectedIndex].value;
       if (!newName || newName === 'ADD_NEW') return;
-      const rows = document.querySelectorAll('#casesTbody tr');
-      rows.forEach(tr => {
+      document.querySelectorAll('#casesTbody tr').forEach(tr => {
         const cb = tr.querySelector('.case-cb');
         if (cb && cb.checked) {
           tr.querySelector('.ast-name-input').value = newName;
@@ -558,6 +761,7 @@
     async function updateGlobally() {
       const btn = document.getElementById('btnGlobalUpdate');
       const rows = document.querySelectorAll('#casesTbody tr');
+      const backup = { ...ASSISTANTS_DB };
       let updatedCount = 0;
 
       rows.forEach(tr => {
@@ -566,7 +770,7 @@
           const caseNo = tr.querySelector('.case-no-cell').textContent.trim();
           const sel = tr.querySelector('.ast-name-input');
           const astName = sel.options[sel.selectedIndex].value;
-          
+
           if (astName && astName !== 'ADD_NEW') {
             ASSISTANTS_DB[caseNo] = astName;
           } else {
@@ -577,27 +781,30 @@
       });
 
       if (updatedCount === 0) {
-        showMsg('updateStatus', '❌ Please select at least one case to update.', 'var(--danger-color)');
+        showMsg('updateStatus', 'Please select at least one case to update.', '#fca5a5');
         return;
       }
 
       btn.disabled = true;
-      btn.textContent = '⏳ Updating GitHub...';
-      showMsg('updateStatus', 'Connecting to GitHub API...', '#0f172a');
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Syncing Globally…';
+      showMsg('updateStatus', 'Saving updated allocations remotely…', '#93c5fd');
 
       const success = await pushToGithub(`Re-allotted ${updatedCount} cases via dropdown UI`);
-      
+
       if (success) {
-        showMsg('updateStatus', `✅ Success! Globally updated ${updatedCount} cases. (Wait a minute for GitHub Pages to refresh).`, 'var(--success-color)');
+        showMsg('updateStatus', `Success! Globally updated ${updatedCount} cases (live site updates within ~1 minute).`, '#6ee7b7');
         selectAll(false);
         extractUniqueAssistants();
         populateDropdowns();
+        updateSummaryStats();
       } else {
-        showMsg('updateStatus', "❌ Update failed.", 'var(--danger-color)');
+        Object.keys(ASSISTANTS_DB).forEach(k => delete ASSISTANTS_DB[k]);
+        Object.assign(ASSISTANTS_DB, backup);
+        showMsg('updateStatus', 'Remote update failed.', '#fca5a5');
       }
-      
+
       btn.disabled = false;
-      btn.textContent = '🚀 Save All Checked Cases to GitHub';
+      btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Save Checked Allocations Globally';
     }
   </script>
 </body>

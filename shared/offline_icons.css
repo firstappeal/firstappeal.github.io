@@ -75,6 +75,39 @@
 .fa-file-circle-xmark::before   { content: "📄✕"; }
 .fa-calendar-check::before      { content: "📅"; }
 .fa-indian-rupee-sign::before   { content: "₹"; font-weight: bold; }
+.fa-arrow-right::before         { content: "→"; font-weight: bold; }
+.fa-arrow-up-right-from-square::before { content: "↗"; font-weight: bold; }
+.fa-arrows-rotate::before,
+.fa-rotate::before              { content: "↻"; font-weight: bold; }
+.fa-bell::before                { content: "🔔"; }
+.fa-bullhorn::before            { content: "📢"; }
+.fa-calendar-days::before       { content: "📅"; }
+.fa-circle-dot::before          { content: "●"; }
+.fa-clipboard-list::before      { content: "📋"; }
+.fa-cloud-check::before         { content: "☁✓"; font-weight: bold; }
+.fa-file-circle-plus::before    { content: "📄+"; font-weight: bold; }
+.fa-file-medical::before        { content: "📄"; }
+.fa-flag::before                { content: "⚑"; }
+.fa-hourglass::before,
+.fa-hourglass-half::before,
+.fa-hourglass-start::before     { content: "⏳"; }
+.fa-inbox::before               { content: "📥"; }
+.fa-list::before                { content: "☰"; font-weight: bold; }
+.fa-scale-unbalanced::before    { content: "⚖"; }
+.fa-spinner::before             { content: "◌"; font-weight: bold; }
+.fa-tag::before                 { content: "🏷"; }
+.fa-user-slash::before          { content: "👤"; }
+.fa-user-tie::before            { content: "👤"; }
+.fa-wand-magic-sparkles::before { content: "✨"; }
+
+@keyframes fa-spin-kf {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+.fa-spin {
+  display: inline-block;
+  animation: fa-spin-kf 1s linear infinite;
+}
 
 /* Size Utilities */
 .fa-3x {

@@ -11,8 +11,8 @@
       }
       body { font-family: var(--font-ui); }
     </style>
-    <link rel="stylesheet" href="shared/offline_icons.css">
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="shared/offline_icons.css?v=2">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
     <div class="portal-container">
@@ -77,10 +77,10 @@
                     <a href="case_updates/index.html?filter=needs_compliance" id="updatesActionBadge" class="reminder-pill-badge badge-amber" style="text-decoration:none;cursor:pointer;" title="Orders requiring compliance review">
                         <i class="fa-solid fa-triangle-exclamation"></i> <span id="updatesActionCount">0</span> Needs Compliance
                     </a>
-                    <a href="case_updates/index.html?filter=orders" id="updatesOrdersBadge" class="reminder-pill-badge" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd; text-decoration:none;cursor:pointer;" title="New orders passed">
+                    <a href="case_updates/index.html?filter=orders" id="updatesOrdersBadge" class="reminder-pill-badge" style="background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; text-decoration:none;cursor:pointer;" title="New orders passed">
                         <i class="fa-solid fa-gavel"></i> <span id="updatesOrdersCount">0</span> Orders
                     </a>
-                    <a href="case_updates/index.html" class="reminder-portal-link" style="color: #a78bfa;">
+                    <a href="case_updates/index.html" class="reminder-portal-link" style="color: #5b21b6; background: #f5f3ff; border: 1px solid #ddd6fe;">
                         Open Case Updates <i class="fa-solid fa-arrow-right"></i>
                     </a>
                 </div>
@@ -216,9 +216,23 @@
         const gInput   = document.getElementById('globalSearchInput');
         const gResults = document.getElementById('globalSearchResults');
 
+        function esc(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function safeExternalUrl(raw) {
+            const url = String(raw || '').trim();
+            return /^https?:\/\//i.test(url) ? url : 'https://patnahighcourt.gov.in/';
+        }
+
         function normalizeQuery(q) {
-            // Convert natural "FA 152", "MA 10", "SA 5 2020" to DB key format
-            return q.trim().replace(/^(FA|MA|CA|SA)\s+(\d+)(?:\s+(\d+))?$/i, (_, type, no, yr) => {
+            // Convert natural "FA 152", "FA 152/2020", "MA 10", "SA 5 2020" to DB key format
+            return q.trim().replace(/^(FA|MA|CA|SA)\s+(\d+)(?:[\s/]+(\d+))?$/i, (_, type, no, yr) => {
                 return yr ? `${type.toUpperCase()}/${no}/${yr}` : `${type.toUpperCase()}/${no}`;
             }).toLowerCase();
         }
@@ -243,15 +257,16 @@
                     const parts = key.split('/');
                     const label = parts.length === 3 ? `FA No. ${parts[1]} / ${parts[2]}` : key;
                     const caseUrl = `case_records/index.html?search=${encodeURIComponent(key)}`;
-                    const statusUrl = typeof getCaseStatusUrl === 'function' && parts.length === 3
-                        ? getCaseStatusUrl('FA', parts[1], parts[2])
+                    const rawStatusUrl = typeof getCaseStatusUrl === 'function' && parts.length === 3
+                        ? getCaseStatusUrl(parts[0] || 'FA', parts[1], parts[2])
                         : 'https://patnahighcourt.gov.in/';
+                    const statusUrl = safeExternalUrl(rawStatusUrl);
                     return `<div class="gs-item">
-                        <a class="gs-item-main" href="${caseUrl}">
-                            <div class="gs-case">${label}</div>
-                            <div class="gs-party">${(val.appellant || '').substring(0,40)} vs ${(val.respondent || '').substring(0,30)}</div>
+                        <a class="gs-item-main" href="${esc(caseUrl)}">
+                            <div class="gs-case">${esc(label)}</div>
+                            <div class="gs-party">${esc((val.appellant || '').substring(0,40))} vs ${esc((val.respondent || '').substring(0,30))}</div>
                         </a>
-                        <a class="gs-status-btn" href="${statusUrl}" target="_blank" rel="noopener noreferrer" title="Direct Patna High Court Case Status in new tab" onclick="event.stopPropagation();">
+                        <a class="gs-status-btn" href="${esc(statusUrl)}" target="_blank" rel="noopener noreferrer" title="Direct Patna High Court Case Status in new tab" onclick="event.stopPropagation();">
                             <i class="fa-solid fa-arrow-up-right-from-square"></i> Case Status
                         </a>
                     </div>`;
@@ -394,7 +409,7 @@
         if (subtitleEl && meta) {
           if (meta.last_updated_at) {
             const scannedText = meta.cases_scanned ? ` • ${meta.cases_scanned.toLocaleString('en-IN')} / ${(meta.total_cases || meta.cases_scanned).toLocaleString('en-IN')} cases checked` : '';
-            subtitleEl.innerHTML = `<strong>Last Updated:</strong> ${meta.last_updated_ist || meta.last_updated_at}${scannedText}`;
+            subtitleEl.innerHTML = `<strong>Last Updated:</strong> ${esc(meta.last_updated_ist || meta.last_updated_at)}${esc(scannedText)}`;
           } else {
             subtitleEl.textContent = meta.last_updated_ist || 'Awaiting today\'s first cloud scan (Scheduled 08:00 & 22:00 IST)';
           }
@@ -423,9 +438,11 @@
         renderComplianceReminders();
         renderCaseUpdatesAlerts();
       });
-      window.addEventListener('pageshow', () => {
-        renderComplianceReminders();
-        renderCaseUpdatesAlerts();
+      window.addEventListener('pageshow', (e) => {
+        if (e.persisted) {
+          renderComplianceReminders();
+          renderCaseUpdatesAlerts();
+        }
       });
     </script>
 

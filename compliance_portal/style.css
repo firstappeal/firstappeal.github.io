@@ -10,7 +10,7 @@
   --primary-blue: #3b82f6;
   --primary-hover: #2563eb;
   --text-main: #f8fafc;
-  --text-muted: #94a3b8;
+  --text-muted: #cbd5e1;
   --accent-green: #10b981;
   --accent-purple: #8b5cf6;
   --accent-amber: #f59e0b;
@@ -665,6 +665,23 @@ textarea.form-control {
   opacity: 0.4;
 }
 
+/* ── RESPONSIVE LAYOUT ───────────────────────────────────── */
+@media (max-width: 900px) {
+  .navbar {
+    padding: 0.9rem 1rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+  .nav-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .main-content {
+    padding: 1rem;
+  }
+}
+
 /* ── PRINT STYLES ─────────────────────────────────────────── */
 @media print {
   body {
@@ -681,6 +698,10 @@ textarea.form-control {
   .table-card {
     border: none !important;
     box-shadow: none !important;
+  }
+  .table-responsive {
+    max-height: none !important;
+    overflow: visible !important;
   }
   .compliance-table th, .compliance-table td {
     color: black !important;

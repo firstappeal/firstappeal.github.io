@@ -106,7 +106,9 @@ body {
   transition: all .22s ease;
   display: flex; align-items: center; gap: 7px;
 }
-.btn-clear   { background: #2c3654; color: #c5cedf; }
+.btn-info    { background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%); color: #ffffff; border: 1px solid #3b82f6; }
+.btn-success { background: linear-gradient(135deg, #15803d 0%, #16a34a 100%); color: #ffffff; border: 1px solid #22c55e; }
+.btn-clear   { background: #2c3654; color: #e2e8f0; border: 1px solid #475569; }
 .btn-preview { background: rgba(201,162,39,.18); color: var(--gold-lt); border: 1.5px solid var(--gold); }
 .btn-print   {
   background: linear-gradient(135deg, var(--gold) 0%, #e8b830 100%);
