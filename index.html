@@ -70,7 +70,7 @@
                     </div>
                     <div>
                         <h2>Case Updates &amp; Order AI Alerts</h2>
-                        <p class="reminder-subtitle">Background monitoring detected new court orders, AO filings &amp; documents</p>
+                        <p class="reminder-subtitle" id="caseUpdatesSubtitle">Checking all database cases daily at 08:00 &amp; 22:00 IST</p>
                     </div>
                 </div>
                 <div class="reminder-header-actions">
@@ -372,6 +372,7 @@
 
       async function renderCaseUpdatesAlerts() {
         const sec = document.getElementById('caseUpdatesReminderSection');
+        const subtitleEl = document.getElementById('caseUpdatesSubtitle');
         const actionBadge = document.getElementById('updatesActionBadge');
         const actionCountEl = document.getElementById('updatesActionCount');
         const ordersBadge = document.getElementById('updatesOrdersBadge');
@@ -389,25 +390,30 @@
           updates = typeof CASE_UPDATES_DATA !== 'undefined' ? CASE_UPDATES_DATA : [];
         }
 
-        if (!updates || updates.length === 0) {
-          sec.style.display = 'none';
-          return;
+        const meta = window.CASE_UPDATES_META || (typeof CASE_UPDATES_META !== 'undefined' ? CASE_UPDATES_META : null);
+        if (subtitleEl && meta) {
+          if (meta.last_updated_at) {
+            const scannedText = meta.cases_scanned ? ` • ${meta.cases_scanned.toLocaleString('en-IN')} / ${(meta.total_cases || meta.cases_scanned).toLocaleString('en-IN')} cases checked` : '';
+            subtitleEl.innerHTML = `<strong>Last Updated:</strong> ${meta.last_updated_ist || meta.last_updated_at}${scannedText}`;
+          } else {
+            subtitleEl.textContent = meta.last_updated_ist || 'Awaiting today\'s first cloud scan (Scheduled 08:00 & 22:00 IST)';
+          }
         }
 
-        const needsAction = updates.filter(u =>
+        const safeUpdates = Array.isArray(updates) ? updates : [];
+        const needsAction = safeUpdates.filter(u =>
           (u.update_type === 'order' || u.update_type === 'judgment') &&
           u.has_directions &&
           u.status !== 'registered_in_compliance'
         );
-        const newOrders = updates.filter(u => u.update_type === 'order' || u.update_type === 'judgment');
+        const newOrders = safeUpdates.filter(u => u.update_type === 'order' || u.update_type === 'judgment');
 
         if (actionCountEl) actionCountEl.textContent = needsAction.length;
         if (ordersCountEl) ordersCountEl.textContent = newOrders.length;
 
-        if (needsAction.length > 0) {
+        if (actionBadge) {
           actionBadge.style.display = 'inline-flex';
-        } else {
-          actionBadge.className = 'reminder-pill-badge badge-neutral';
+          actionBadge.className = needsAction.length > 0 ? 'reminder-pill-badge badge-amber' : 'reminder-pill-badge badge-neutral';
         }
 
         sec.style.display = 'block';

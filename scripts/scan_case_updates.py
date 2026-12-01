@@ -27,7 +27,7 @@ import re
 import json
 import time
 import argparse
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import urllib.parse
 
 try:
@@ -39,6 +39,16 @@ try:
 except ImportError as e:
     print(f"Missing required dependency: {e}")
     sys.exit(1)
+
+try:
+    from lxml import html as lxml_html
+    HAS_LXML = True
+except ImportError:
+    HAS_LXML = False
+
+IST = timezone(timedelta(hours=5, minutes=30))
+BASELINE_EPOCH = "2026-12-01T11:00:00+05:30"
+BASELINE_MIN_DATE = "2026-12-01"
 
 # Base Directories
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -149,6 +159,19 @@ def fetch_supabase_extra_case_urls(existing_urls):
         pass
     return merged
 
+def filter_post_baseline_updates(updates):
+    """Ensure legacy pre-2026-12-01 seed records are scrubbed from updates store."""
+    kept = []
+    for u in (updates or []):
+        uid = str(u.get("id") or "")
+        if uid.startswith("upd_fa227_1966_") and str(u.get("detected_at") or "") < BASELINE_MIN_DATE:
+            continue
+        det = str(u.get("detected_at") or "")
+        if det and det < BASELINE_MIN_DATE:
+            continue
+        kept.append(u)
+    return kept
+
 def load_existing_updates():
     if os.path.exists(OUTPUT_JS_PATH):
         try:
@@ -156,36 +179,53 @@ def load_existing_updates():
                 text = f.read()
             m = re.search(r'const CASE_UPDATES_DATA = (\[[\s\S]*?\]);', text)
             if m:
-                return json.loads(m.group(1))
+                return filter_post_baseline_updates(json.loads(m.group(1)))
         except Exception:
             pass
     if os.path.exists(PROGRESS_PATH):
         try:
             with open(PROGRESS_PATH, 'r', encoding='utf-8') as f:
-                return json.load(f)
+                return filter_post_baseline_updates(json.load(f))
         except Exception:
             pass
     return []
 
-def save_updates(updates):
-    # 1. Save JSON progress
+def save_updates(updates, meta=None):
+    updates = filter_post_baseline_updates(updates)
     with open(PROGRESS_PATH, 'w', encoding='utf-8') as f:
         json.dump(updates, f, indent=2, ensure_ascii=False)
-    
-    # 2. Save JavaScript bundle
+
+    if meta is None:
+        now_ist = datetime.now(IST)
+        meta = {
+            "baseline_epoch": BASELINE_EPOCH,
+            "last_updated_at": now_ist.isoformat(),
+            "last_updated_ist": now_ist.strftime("%d %b %Y, %I:%M %p IST"),
+            "cases_scanned": 0,
+            "total_cases": 0,
+            "snapshots_count": 0,
+            "new_updates_added": 0,
+            "total_updates": len(updates),
+            "duration_seconds": 0,
+            "status": "completed"
+        }
+
     js_content = f"""/* ============================================================
    PATNA HIGH COURT CASE UPDATES MASTER STORE
    Auto-synced repository of case updates detected by the
    daily background case status monitoring process.
    ============================================================ */
 
+const CASE_UPDATES_META = {json.dumps(meta, indent=2, ensure_ascii=False)};
+
 const CASE_UPDATES_DATA = {json.dumps(updates, indent=2, ensure_ascii=False)};
 
 if (typeof window !== 'undefined') {{
+  window.CASE_UPDATES_META = CASE_UPDATES_META;
   window.CASE_UPDATES_DATA = CASE_UPDATES_DATA;
 }}
 if (typeof module !== 'undefined' && module.exports) {{
-  module.exports = {{ CASE_UPDATES_DATA }};
+  module.exports = {{ CASE_UPDATES_META, CASE_UPDATES_DATA }};
 }}
 """
     with open(OUTPUT_JS_PATH, 'w', encoding='utf-8') as f:
@@ -291,32 +331,146 @@ def is_no_record_text(val):
     low = clean_ws(val).lower()
     return (not low) or ('no record' in low) or ('record not found' in low) or ('no data' in low)
 
+TABLE_SLICE_RE = re.compile(
+    r'<table[^>]*id=["\']ctl00_MainContent_(?:gvCD|gvAO|gvOrders1|gvJudgment1|gvProceedings)["\'][\s\S]*?</table>',
+    re.IGNORECASE
+)
+VS_RE = re.compile(r'id=["\']__VIEWSTATE["\'][^>]*value=["\']([^"\']*)["\']', re.IGNORECASE)
+EV_RE = re.compile(r'id=["\']__EVENTVALIDATION["\'][^>]*value=["\']([^"\']*)["\']', re.IGNORECASE)
+VSG_RE = re.compile(r'id=["\']__VIEWSTATEGENERATOR["\'][^>]*value=["\']([^"\']*)["\']', re.IGNORECASE)
+
+def _extract_tables_lxml(html_text):
+    """Fast C-speed extraction of only the 5 case status GridView tables."""
+    chunks = TABLE_SLICE_RE.findall(html_text)
+    if not chunks:
+        return {}
+    wrapped = "<html><body>" + "".join(chunks) + "</body></html>"
+    root = lxml_html.fromstring(wrapped)
+    tables = {}
+    for tbl in root.xpath('.//table[@id]'):
+        tables[tbl.get('id')] = tbl
+    return tables
+
 def parse_status_page(html_text):
     """
-    Parses a Patna High Court Case Status page HTML.
-    Returns:
-      documents: list of dicts
-      ao_filings: list of dicts
-      orders: list of dicts (with button submit names)
-      judgments: list of dicts
-      proceedings: list of dicts
-      form_tokens: dict of ASP.NET hidden form fields
+    Parses a Patna High Court Case Status page HTML using fast targeted table slicing + lxml.
+    Falls back to BeautifulSoup if lxml is unavailable.
     """
-    soup = BeautifulSoup(html_text, 'html.parser')
-    
-    # Hidden form fields
-    viewstate = ""
-    eventvalidation = ""
-    viewstategen = ""
-    vs_el = soup.find('input', id='__VIEWSTATE')
-    if vs_el: viewstate = vs_el.get('value', '')
-    ev_el = soup.find('input', id='__EVENTVALIDATION')
-    if ev_el: eventvalidation = ev_el.get('value', '')
-    vsg_el = soup.find('input', id='__VIEWSTATEGENERATOR')
-    if vsg_el: viewstategen = vsg_el.get('value', '')
+    vs_m = VS_RE.search(html_text)
+    ev_m = EV_RE.search(html_text)
+    vsg_m = VSG_RE.search(html_text)
+    form_tokens = {
+        "viewstate": vs_m.group(1) if vs_m else "",
+        "eventvalidation": ev_m.group(1) if ev_m else "",
+        "viewstategen": vsg_m.group(1) if vsg_m else ""
+    }
 
-    # 1. Documents Received (ctl00_MainContent_gvCD)
     documents = []
+    ao_filings = []
+    orders = []
+    judgments = []
+    proceedings = []
+
+    if HAS_LXML:
+        tables = _extract_tables_lxml(html_text)
+
+        doc_tbl = tables.get('ctl00_MainContent_gvCD')
+        if doc_tbl is not None:
+            for tr in doc_tbl.xpath('./tr | ./tbody/tr')[1:]:
+                tds = [clean_ws(td.text_content()) for td in tr.xpath('./td')]
+                if len(tds) >= 6:
+                    doc_type, letter_no, letter_dt, recv_dt, recv_from, hc_ref = tds[:6]
+                    if not is_no_record_text(doc_type):
+                        documents.append({
+                            "doc_type": doc_type,
+                            "letter_no": letter_no,
+                            "letter_date": parse_date_dmy(letter_dt),
+                            "receiving_date": parse_date_dmy(recv_dt),
+                            "received_from": recv_from,
+                            "hc_ref_no": hc_ref,
+                            "key": f"{hc_ref}_{recv_dt}_{doc_type}"
+                        })
+
+        ao_tbl = tables.get('ctl00_MainContent_gvAO')
+        if ao_tbl is not None:
+            for tr in ao_tbl.xpath('./tr | ./tbody/tr')[1:]:
+                tds = [clean_ws(td.text_content()) for td in tr.xpath('./td')]
+                if len(tds) >= 5:
+                    ao_no, filing_dt, filed_by, adv_name, doc_type = tds[:5]
+                    ao_no = ao_no.replace(' / ', '/').replace('/ ', '/').replace(' /', '/')
+                    if not is_no_record_text(ao_no):
+                        ao_filings.append({
+                            "ao_number": ao_no,
+                            "filing_date": parse_date_dmy(filing_dt),
+                            "filed_by": filed_by,
+                            "advocate_name": adv_name,
+                            "document_type": doc_type,
+                            "key": ao_no
+                        })
+
+        ord_tbl = tables.get('ctl00_MainContent_gvOrders1')
+        if ord_tbl is not None:
+            for tr in ord_tbl.xpath('./tr | ./tbody/tr')[1:]:
+                tds = tr.xpath('./td')
+                if len(tds) >= 6:
+                    txts = [clean_ws(td.text_content()) for td in tds]
+                    if not is_no_record_text(txts[0]):
+                        btns = tr.xpath('.//input[@type="submit"]/@name')
+                        btn_name = btns[0] if btns else ""
+                        ord_dt = parse_date_dmy(txts[4]) if len(txts) > 4 else ""
+                        orders.append({
+                            "order_number": txts[0],
+                            "case_number": txts[1] if len(txts) > 1 else "",
+                            "petitioner": txts[2] if len(txts) > 2 else "",
+                            "respondent": txts[3] if len(txts) > 3 else "",
+                            "order_date": ord_dt,
+                            "email_sent": txts[5] if len(txts) > 5 else "",
+                            "button_name": btn_name,
+                            "key": f"ord_{txts[0]}_{ord_dt}"
+                        })
+
+        jdg_tbl = tables.get('ctl00_MainContent_gvJudgment1')
+        if jdg_tbl is not None:
+            for tr in jdg_tbl.xpath('./tr | ./tbody/tr')[1:]:
+                tds = tr.xpath('./td')
+                if len(tds) >= 3:
+                    txts = [clean_ws(td.text_content()) for td in tds]
+                    if not is_no_record_text(txts[0]):
+                        btns = tr.xpath('.//input[@type="submit"]/@name')
+                        btn_name = btns[0] if btns else ""
+                        jdg_dt = ""
+                        for col_val in txts[1:]:
+                            parsed = parse_date_dmy(col_val)
+                            if re.match(r'^\d{4}-\d{2}-\d{2}$', parsed):
+                                jdg_dt = parsed
+                                break
+                        judgments.append({
+                            "judgment_number": txts[0],
+                            "judgment_date": jdg_dt,
+                            "button_name": btn_name,
+                            "key": f"jdg_{txts[0]}_{jdg_dt}"
+                        })
+
+        proc_tbl = tables.get('ctl00_MainContent_gvProceedings')
+        if proc_tbl is not None:
+            for tr in proc_tbl.xpath('./tr | ./tbody/tr')[1:]:
+                tds = [clean_ws(td.text_content()) for td in tr.xpath('./td')]
+                if len(tds) >= 5:
+                    court, purpose, listing_dt, action, next_dt = tds[:5]
+                    if not is_no_record_text(purpose) or not is_no_record_text(court):
+                        proceedings.append({
+                            "court": court,
+                            "purpose": purpose,
+                            "listing_date": parse_date_dmy(listing_dt),
+                            "action": action,
+                            "next_listing_date": parse_date_dmy(next_dt)
+                        })
+
+        return documents, ao_filings, orders, judgments, proceedings, form_tokens
+
+    # Fallback: BeautifulSoup parser
+    soup = BeautifulSoup(html_text, 'html.parser')
+
     doc_table = soup.find(id='ctl00_MainContent_gvCD')
     if doc_table:
         for tr in doc_table.find_all('tr')[1:]:
@@ -334,8 +488,6 @@ def parse_status_page(html_text):
                         "key": f"{hc_ref}_{recv_dt}_{doc_type}"
                     })
 
-    # 2. AO Filings (ctl00_MainContent_gvAO)
-    ao_filings = []
     ao_table = soup.find(id='ctl00_MainContent_gvAO')
     if ao_table:
         for tr in ao_table.find_all('tr')[1:]:
@@ -353,8 +505,6 @@ def parse_status_page(html_text):
                         "key": ao_no
                     })
 
-    # 3. Orders (ctl00_MainContent_gvOrders1)
-    orders = []
     orders_table = soup.find(id='ctl00_MainContent_gvOrders1')
     if orders_table:
         for tr in orders_table.find_all('tr')[1:]:
@@ -376,8 +526,6 @@ def parse_status_page(html_text):
                         "key": f"ord_{txts[0]}_{ord_dt}"
                     })
 
-    # 4. Judgments (ctl00_MainContent_gvJudgment1)
-    judgments = []
     judg_table = soup.find(id='ctl00_MainContent_gvJudgment1')
     if judg_table:
         for tr in judg_table.find_all('tr')[1:]:
@@ -400,8 +548,6 @@ def parse_status_page(html_text):
                         "key": f"jdg_{txts[0]}_{jdg_dt}"
                     })
 
-    # 5. Proceedings / Next Listing (ctl00_MainContent_gvProceedings)
-    proceedings = []
     proc_table = soup.find(id='ctl00_MainContent_gvProceedings')
     if proc_table:
         for tr in proc_table.find_all('tr')[1:]:
@@ -416,12 +562,6 @@ def parse_status_page(html_text):
                         "action": action,
                         "next_listing_date": parse_date_dmy(next_dt)
                     })
-
-    form_tokens = {
-        "viewstate": viewstate,
-        "eventvalidation": eventvalidation,
-        "viewstategen": viewstategen
-    }
 
     return documents, ao_filings, orders, judgments, proceedings, form_tokens
 
@@ -773,13 +913,13 @@ Output JSON format ONLY:
     print("  [Gemini] Falling back to enhanced rule-based legal analyzer.")
     return rule_based_order_analyzer(text, order_date_str)
 
-def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, sample_html=None, assistants_db=None, init_snapshots=False, recent_days=7):
+def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, sample_html=None, assistants_db=None, init_snapshots=False, recent_days=7, min_date=BASELINE_MIN_DATE):
     """
     Scans a single case for changes against stored snapshot.
     Returns: (new_updates, updated_snapshot_dict)
     Safety: When scanning an un-snapshotted case (first time):
       - If init_snapshots=True: records baseline snapshot ONLY without downloading PDFs or emitting events.
-      - If init_snapshots=False: only downloads/emits items dated within last `recent_days` days,
+      - If init_snapshots=False: only downloads/emits items dated >= min_date (and within recent_days),
         absorbing all older historical items into the baseline snapshot cleanly.
     """
     case_type = "First Appeal"
@@ -805,7 +945,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
             html_text = f.read()
     else:
         try:
-            resp = session.get(status_url, headers=HEADERS, verify=False, timeout=15)
+            resp = session.get(status_url, headers=HEADERS, verify=False, timeout=12)
             if resp.status_code == 200:
                 html_text = resp.text
             else:
@@ -833,14 +973,15 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
     last_listing = case_snap.get("last_listing_date", "")
 
     new_updates = []
-    now_iso = datetime.now().isoformat()
+    now_iso = datetime.now(IST).isoformat()
 
     def should_emit_item(item_date):
         if init_snapshots:
             return False
         if not is_first_snapshot:
             return True
-        # First time seeing this case in daily monitor: only emit genuinely recent activity
+        if min_date and (not item_date or item_date < min_date):
+            return False
         return is_recent_date(item_date, recent_days=recent_days)
 
     # 1. Check New Documents Received
@@ -1009,20 +1150,23 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
     return new_updates, updated_snap
 
 def main():
+    run_start_ts = time.time()
     parser = argparse.ArgumentParser(description="Patna High Court Case Status Monitor & Order AI")
     parser.add_argument('--single-case', type=str, help="Specific case key to scan (e.g. FA/227/1966)")
     parser.add_argument('--limit', type=int, default=120, help="Maximum number of cases to check in this run")
     parser.add_argument('--recent-days', type=int, default=7, help="For newly snapshotted cases, only emit updates within this many days")
+    parser.add_argument('--min-date', type=str, default=BASELINE_MIN_DATE, help="For newly snapshotted cases, ignore items dated before YYYY-MM-DD")
     parser.add_argument('--test-sample', type=str, help="Path to offline HTML sample file for verification")
     parser.add_argument('--api-key', type=str, help="Google Gemini API key")
     parser.add_argument('--init-snapshots', action='store_true', help="Initialize baseline snapshots without downloading PDFs or creating events")
-    parser.add_argument('--workers', type=int, default=8, help="Concurrent worker threads (default: 8)")
+    parser.add_argument('--workers', type=int, default=36, help="Concurrent worker threads (default: 36)")
     parser.add_argument('--all', action='store_true', help="Scan all mapped cases")
     parser.add_argument('--prune-only', action='store_true', help="Only run compliance 15-day auto-pruning maintenance and exit")
     args = parser.parse_args()
 
     print("============================================================")
     print("Patna High Court Case Status & Order AI Background Monitor")
+    print(f"Parser: {'lxml (fast)' if HAS_LXML else 'html.parser'} | Min Date: {args.min_date}")
     print("============================================================")
 
     # 1. Always run remote compliance 15-day pruning maintenance
@@ -1038,7 +1182,6 @@ def main():
     existing_updates = load_existing_updates()
     updates_map = {u["id"]: u for u in existing_updates}
 
-    # Backfill dealing_assistant on any existing updates missing it
     for upd in existing_updates:
         if not upd.get("dealing_assistant"):
             upd["dealing_assistant"] = resolve_assistant_name(
@@ -1056,7 +1199,8 @@ def main():
             session, target_case, "https://patnahighcourt.gov.in/",
             cases_db, snapshots, args.api_key,
             sample_html=sample_path, assistants_db=assistants_db,
-            init_snapshots=args.init_snapshots, recent_days=args.recent_days
+            init_snapshots=args.init_snapshots, recent_days=args.recent_days,
+            min_date=args.min_date
         )
         print(f"Test run completed. Detected {len(sample_updates)} potential updates.")
         for u in sample_updates:
@@ -1066,7 +1210,6 @@ def main():
                 print(f"     Deadline:  {u.get('deadline_date')}")
         return
 
-    # Normal execution against mapped cases
     cases_to_scan = []
     if args.single_case:
         if args.single_case in case_urls:
@@ -1075,7 +1218,6 @@ def main():
             print(f"Error: {args.single_case} not found in shared/case_urls.js")
             sys.exit(1)
     else:
-        # Prioritize active Cause List & Compliance cases, then oldest/unscanned cases
         priority_keys = [k for k in load_priority_case_keys(existing_updates) if k in case_urls]
         priority_set = set(priority_keys)
         rest_keys = sorted(
@@ -1098,8 +1240,9 @@ def main():
     thread_local = threading.local()
     total_new = 0
     completed_count = 0
+    success_count = 0
     error_count = 0
-    save_every = 250 if len(cases_to_scan) > 500 else 25
+    save_every = 1000 if len(cases_to_scan) > 1000 else 50
     quiet_progress = len(cases_to_scan) > 200
 
     def get_thread_session():
@@ -1107,8 +1250,8 @@ def main():
         if s is None:
             s = requests.Session()
             s.headers.update(HEADERS)
-            retry = Retry(total=2, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
-            adapter = HTTPAdapter(pool_connections=4, pool_maxsize=4, max_retries=retry)
+            retry = Retry(total=2, backoff_factor=0.3, status_forcelist=[500, 502, 503, 504])
+            adapter = HTTPAdapter(pool_connections=2, pool_maxsize=2, max_retries=retry)
             s.mount('https://', adapter)
             s.mount('http://', adapter)
             thread_local.session = s
@@ -1124,7 +1267,8 @@ def main():
                 s, ckey, curl, cases_db, single_snap,
                 args.api_key, assistants_db=assistants_db,
                 init_snapshots=args.init_snapshots,
-                recent_days=args.recent_days
+                recent_days=args.recent_days,
+                min_date=args.min_date
             )
             return ckey, updates, new_snap, is_initial, None
         except Exception as exc:
@@ -1136,19 +1280,19 @@ def main():
             completed_count += 1
             ckey, updates, new_snap, is_initial, err = future.result()
             
-            if err:
+            if err or new_snap is None:
                 error_count += 1
-                if error_count <= 20:
+                if err and error_count <= 20:
                     print(f"[{completed_count}/{len(cases_to_scan)}] Error scanning {ckey}: {err}")
                 continue
 
+            success_count += 1
             with lock:
-                if new_snap is not None:
-                    snapshots[ckey] = new_snap
+                snapshots[ckey] = new_snap
 
                 if args.init_snapshots and is_initial:
-                    if not quiet_progress or completed_count % 100 == 0 or completed_count == len(cases_to_scan):
-                        print(f"[{completed_count}/{len(cases_to_scan)}] Baseline initialized up to {ckey}.")
+                    if not quiet_progress or completed_count % 250 == 0 or completed_count == len(cases_to_scan):
+                        print(f"[{completed_count}/{len(cases_to_scan)}] Baseline initialized ({round(time.time()-run_start_ts,1)}s).")
                 else:
                     new_for_case = 0
                     for upd in updates:
@@ -1158,19 +1302,32 @@ def main():
                             total_new += 1
                             new_for_case += 1
                             print(f"  + NEW: [{ckey}] {upd['title']}")
-                    if not quiet_progress or new_for_case > 0 or completed_count % 100 == 0 or completed_count == len(cases_to_scan):
-                        print(f"[{completed_count}/{len(cases_to_scan)}] Progress: {ckey} ({new_for_case} new updates, total new so far: {total_new}).")
+                    if not quiet_progress or new_for_case > 0 or completed_count % 250 == 0 or completed_count == len(cases_to_scan):
+                        print(f"[{completed_count}/{len(cases_to_scan)}] Elapsed {round(time.time()-run_start_ts,1)}s | {ckey} (+{new_for_case}, total new: {total_new})")
 
                 if completed_count % save_every == 0:
                     save_snapshots(snapshots)
                     save_updates(existing_updates[:300])
 
-    # Keep newest 300 updates so dataset stays lightweight
     existing_updates = existing_updates[:300]
+    duration_sec = round(time.time() - run_start_ts, 1)
+    now_ist = datetime.now(IST)
+    meta = {
+        "baseline_epoch": BASELINE_EPOCH,
+        "last_updated_at": now_ist.isoformat(),
+        "last_updated_ist": now_ist.strftime("%d %b %Y, %I:%M %p IST"),
+        "cases_scanned": success_count,
+        "total_cases": len(case_urls),
+        "snapshots_count": len(snapshots),
+        "new_updates_added": total_new,
+        "total_updates": len(existing_updates),
+        "duration_seconds": duration_sec,
+        "status": "completed"
+    }
     save_snapshots(snapshots)
-    save_updates(existing_updates)
+    save_updates(existing_updates, meta=meta)
     prune_completed_compliances()
-    print(f"\nDone! Snapshots stored: {len(snapshots)} cases. Added {total_new} new case update(s). Errors: {error_count}. Total updates in store: {len(existing_updates)}")
+    print(f"\nDone in {duration_sec}s! Scanned: {success_count}/{len(cases_to_scan)}. Snapshots stored: {len(snapshots)}. Added {total_new} new update(s). Errors: {error_count}.")
 
 if __name__ == "__main__":
     main()

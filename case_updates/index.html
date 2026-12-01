@@ -135,6 +135,15 @@
 
       <!-- UPDATES FEED CONTAINER -->
       <section class="updates-feed-section">
+        <div class="cloud-status-banner no-print" id="cloudStatusBanner" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;padding:0.75rem 1.1rem;background:rgba(15,23,42,0.7);border:1px solid var(--border-color);border-left:3px solid var(--accent-green);border-radius:8px;font-size:0.84rem;color:var(--text-muted);">
+          <div id="cloudLastUpdatedText">
+            <i class="fa-solid fa-clock-rotate-left" style="color:var(--accent-green);"></i> Checking cloud monitor status…
+          </div>
+          <div id="cloudScheduleText" style="font-size:0.78rem;">
+            <i class="fa-solid fa-calendar-days"></i> Auto-runs daily at <strong>08:00 AM</strong> &amp; <strong>10:00 PM IST</strong> across all mapped cases
+          </div>
+        </div>
+
         <div class="feed-header">
           <div class="feed-title-wrap">
             <h2>Live Updates Feed</h2>
@@ -155,8 +164,8 @@
         <!-- Empty State -->
         <div id="emptyState" class="empty-state" style="display:none;">
           <div class="empty-icon"><i class="fa-solid fa-inbox"></i></div>
-          <h3>No Case Updates Found</h3>
-          <p>No matching changes detected on monitored case status pages for the selected filter.</p>
+          <h3>No Case Updates Detected Yet</h3>
+          <p>All mapped database cases are monitored from today's baseline run onwards. Any newly filed documents, AO filings, or court orders will appear here automatically.</p>
         </div>
       </section>
     </main>

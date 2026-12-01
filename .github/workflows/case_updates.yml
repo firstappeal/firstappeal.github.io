@@ -7,6 +7,10 @@ on:
     - cron: '30 16 * * *'
   workflow_dispatch: # Allows manual triggering from GitHub Actions UI
 
+concurrency:
+  group: case-updates-monitor
+  cancel-in-progress: false
+
 jobs:
   monitor-case-updates:
     runs-on: ubuntu-latest
@@ -25,13 +29,13 @@ jobs:
 
       - name: Install Python Dependencies
         run: |
-          pip install --quiet requests beautifulsoup4 PyMuPDF urllib3
+          pip install --quiet requests lxml beautifulsoup4 PyMuPDF urllib3
 
       - name: Run Full-Database Case Status Monitor, Gemini Order AI & Prune Compliances
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/scan_case_updates.py --all --workers 16 --recent-days 7
+          python -u scripts/scan_case_updates.py --all --workers 40 --min-date 2026-12-01
 
       - name: Commit & Push Case Updates & Pruned Compliances
         run: |

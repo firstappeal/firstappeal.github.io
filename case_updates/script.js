@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const markAllReadBtn = document.getElementById('markAllReadBtn');
   const triggerScanBtn = document.getElementById('triggerScanBtn');
   const liveSyncStatus = document.getElementById('liveSyncStatus');
+  const cloudLastUpdatedText = document.getElementById('cloudLastUpdatedText');
 
   // KPI elements
   const kpiTotalUpdates = document.getElementById('kpiTotalUpdates');
@@ -1235,7 +1236,56 @@ Output JSON ONLY:`;
     apiKeyModal.classList.remove('active');
   });
 
-  // ── Refresh Live Remote Updates ────────────────────────────
+  // ── Cloud Status & Refresh Live Remote Updates ─────────────
+  function getCurrentMeta() {
+    if (typeof window !== 'undefined' && window.CASE_UPDATES_META) return window.CASE_UPDATES_META;
+    if (typeof CASE_UPDATES_META !== 'undefined') return CASE_UPDATES_META;
+    return null;
+  }
+
+  function renderCloudStatus() {
+    const meta = getCurrentMeta();
+    if (!meta) {
+      if (cloudLastUpdatedText) {
+        cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-clock-rotate-left" style="color:var(--accent-green);"></i> Cloud monitor configured`;
+      }
+      return;
+    }
+
+    const totalCases = (meta.total_cases || 0).toLocaleString('en-IN');
+    const scannedCases = (meta.cases_scanned || 0).toLocaleString('en-IN');
+
+    if (meta.last_updated_at) {
+      const timeLabel = meta.last_updated_ist || formatRelativeDate(meta.last_updated_at);
+      const dur = meta.duration_seconds ? ` in ${meta.duration_seconds}s` : '';
+      if (liveSyncStatus) {
+        liveSyncStatus.innerHTML = `<i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Updated: ${esc(timeLabel)}`;
+      }
+      if (cloudLastUpdatedText) {
+        cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> <strong>Last Cloud Scan:</strong> ${esc(timeLabel)} &bull; <strong>${esc(scannedCases)} / ${esc(totalCases)}</strong> cases checked${esc(dur)} &bull; Baseline snapshots: <strong>${esc((meta.snapshots_count || scannedCases).toLocaleString('en-IN'))}</strong>`;
+      }
+    } else {
+      if (liveSyncStatus) {
+        liveSyncStatus.innerHTML = `<i class="fa-solid fa-hourglass-half" style="color:#fbbf24;"></i> ${esc(meta.last_updated_ist || 'Awaiting First Run')}`;
+      }
+      if (cloudLastUpdatedText) {
+        cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-hourglass-half" style="color:#fbbf24;"></i> <strong>Status:</strong> ${esc(meta.last_updated_ist || "Awaiting today's first cloud scan")} &bull; Mapped Database Cases: <strong>${esc(totalCases || '5,777')}</strong>`;
+      }
+    }
+  }
+
+  async function fetchFreshRemoteCaseUpdates(url) {
+    const resp = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const text = await resp.text();
+    const dataMatch = text.match(/const\s+CASE_UPDATES_DATA\s*=\s*(\[[\s\S]*?\]);/);
+    const metaMatch = text.match(/const\s+CASE_UPDATES_META\s*=\s*(\{[\s\S]*?\});/);
+    return {
+      data: dataMatch ? JSON.parse(dataMatch[1]) : null,
+      meta: metaMatch ? JSON.parse(metaMatch[1]) : null
+    };
+  }
+
   async function fetchFreshRemoteArray(url, varName) {
     const resp = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1252,27 +1302,28 @@ Output JSON ONLY:`;
     triggerScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Syncing Remote Data…`;
 
     try {
-      const [freshUpdates, freshCompliances] = await Promise.all([
-        fetchFreshRemoteArray('../shared/case_updates_data.js', 'CASE_UPDATES_DATA').catch(() => null),
+      const [freshCaseRes, freshCompliances] = await Promise.all([
+        fetchFreshRemoteCaseUpdates('../shared/case_updates_data.js').catch(() => null),
         fetchFreshRemoteArray('../shared/compliances_data.js', 'COMPLIANCES_DATA').catch(() => null)
       ]);
 
-      if (Array.isArray(freshUpdates)) {
-        window.CASE_UPDATES_DATA = freshUpdates;
+      if (freshCaseRes && freshCaseRes.meta) {
+        window.CASE_UPDATES_META = freshCaseRes.meta;
+      }
+      if (freshCaseRes && Array.isArray(freshCaseRes.data)) {
+        window.CASE_UPDATES_DATA = freshCaseRes.data;
       }
       if (Array.isArray(freshCompliances)) {
         window.COMPLIANCES_DATA = freshCompliances;
       }
 
+      renderCloudStatus();
       await loadData();
-      if (liveSyncStatus) {
-        const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-        liveSyncStatus.innerHTML = `<i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Synced ${nowTime}`;
-      }
-      showToast(`Synced ${allUpdates.length} remote case update(s) from cloud store.`, 'success');
+      showToast(`Synced remote status (${allUpdates.length} update${allUpdates.length === 1 ? '' : 's'}).`, 'success');
     } catch (err) {
       console.warn('Refresh error:', err);
       await loadData();
+      renderCloudStatus();
       showToast('Loaded cached updates (remote fetch unavailable offline).', 'warning');
     } finally {
       triggerScanBtn.disabled = false;
@@ -1330,5 +1381,6 @@ Output JSON ONLY:`;
 
   // Initial load
   checkApiKeyStatus();
+  renderCloudStatus();
   await loadData();
 });

@@ -592,14 +592,28 @@
       } catch (e) {
         // offline or table does not exist
       }
+      const remoteMeta = (typeof window !== 'undefined' && window.CASE_UPDATES_META)
+        ? window.CASE_UPDATES_META
+        : (typeof CASE_UPDATES_META !== 'undefined' ? CASE_UPDATES_META : null);
+
       let local = [];
       try {
         local = JSON.parse(localStorage.getItem('phc_case_updates_records') || '[]');
+        const savedEpoch = localStorage.getItem('phc_case_updates_epoch') || '';
+        const targetEpoch = (remoteMeta && remoteMeta.baseline_epoch) ? String(remoteMeta.baseline_epoch) : '';
+        if (targetEpoch && savedEpoch !== targetEpoch) {
+          // Reset pre-baseline seed records (e.g. old sample FA/227/1966 items) when a new baseline epoch begins
+          local = local.filter(item => item && item.ai_analyzed_locally === true);
+          localStorage.setItem('phc_case_updates_records', JSON.stringify(local));
+          localStorage.setItem('phc_case_updates_epoch', targetEpoch);
+        }
       } catch (e) { local = []; }
 
       // Merge static updates from CASE_UPDATES_DATA if present
       let staticUpdates = [];
-      if (typeof CASE_UPDATES_DATA !== 'undefined' && Array.isArray(CASE_UPDATES_DATA)) {
+      if (typeof window !== 'undefined' && Array.isArray(window.CASE_UPDATES_DATA)) {
+        staticUpdates = window.CASE_UPDATES_DATA;
+      } else if (typeof CASE_UPDATES_DATA !== 'undefined' && Array.isArray(CASE_UPDATES_DATA)) {
         staticUpdates = CASE_UPDATES_DATA;
       }
 
