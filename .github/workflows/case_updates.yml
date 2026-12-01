@@ -10,6 +10,7 @@ on:
 jobs:
   monitor-case-updates:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
 
@@ -26,11 +27,11 @@ jobs:
         run: |
           pip install --quiet requests beautifulsoup4 PyMuPDF urllib3
 
-      - name: Run Case Status Monitor, Gemini Order AI & Prune Compliances
+      - name: Run Full-Database Case Status Monitor, Gemini Order AI & Prune Compliances
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/scan_case_updates.py --limit 120 --workers 10
+          python -u scripts/scan_case_updates.py --all --workers 16 --recent-days 7
 
       - name: Commit & Push Case Updates & Pruned Compliances
         run: |

@@ -113,7 +113,41 @@ def load_snapshots():
 
 def save_snapshots(snapshots):
     with open(SNAPSHOTS_PATH, 'w', encoding='utf-8') as f:
-        json.dump(snapshots, f, indent=2, ensure_ascii=False)
+        json.dump(snapshots, f, ensure_ascii=False, separators=(',', ':'))
+
+def fetch_supabase_extra_case_urls(existing_urls):
+    """Merge any newly saved case_status_url entries from Supabase case_records not yet in case_urls.js."""
+    merged = dict(existing_urls)
+    try:
+        db_js_path = os.path.join(SHARED_DIR, 'db.js')
+        if not os.path.exists(db_js_path):
+            return merged
+        db_js = open(db_js_path, 'r', encoding='utf-8').read()
+        m_url = re.search(r"SUPA_URL\s*=\s*'([^']+)'", db_js)
+        m_key = re.search(r"SUPA_KEY\s*=\s*'([^']+)'", db_js)
+        if not (m_url and m_key):
+            return merged
+        hdr = {'apikey': m_key.group(1), 'Authorization': 'Bearer ' + m_key.group(1)}
+        r = requests.get(
+            f"{m_url.group(1)}/rest/v1/case_records?select=case_type,case_no,case_year,data_json&order=id.desc&limit=500",
+            headers=hdr,
+            timeout=10
+        )
+        if r.status_code == 200:
+            for row in r.json():
+                cno = str(row.get('case_no') or '').strip()
+                cyr = str(row.get('case_year') or '').strip()
+                dj = row.get('data_json') or {}
+                surl = dj.get('case_status_url') if isinstance(dj, dict) else ''
+                if cno and cyr and surl and 'patnahighcourt.gov.in/CaseStatus/' in surl:
+                    ctype = str(row.get('case_type') or 'First Appeal')
+                    code = 'MA' if 'Misc' in ctype else ('SA' if 'Second' in ctype else 'FA')
+                    key = f"{code}/{cno}/{cyr}"
+                    if key not in merged:
+                        merged[key] = surl
+    except Exception:
+        pass
+    return merged
 
 def load_existing_updates():
     if os.path.exists(OUTPUT_JS_PATH):
@@ -997,7 +1031,7 @@ def main():
         print("Prune-only mode complete.")
         return
 
-    case_urls = load_case_urls()
+    case_urls = fetch_supabase_extra_case_urls(load_case_urls())
     cases_db = load_cases_db()
     assistants_db = load_assistants_db()
     snapshots = load_snapshots()
@@ -1040,8 +1074,6 @@ def main():
         else:
             print(f"Error: {args.single_case} not found in shared/case_urls.js")
             sys.exit(1)
-    elif args.all:
-        cases_to_scan = list(case_urls.items())
     else:
         # Prioritize active Cause List & Compliance cases, then oldest/unscanned cases
         priority_keys = [k for k in load_priority_case_keys(existing_updates) if k in case_urls]
@@ -1051,27 +1083,45 @@ def main():
             key=lambda k: snapshots.get(k, {}).get("last_scanned_at", "1970-01-01")
         )
         ordered_keys = priority_keys + rest_keys
-        for k in ordered_keys[:args.limit]:
+        selected_keys = ordered_keys if args.all else ordered_keys[:args.limit]
+        for k in selected_keys:
             cases_to_scan.append((k, case_urls[k]))
 
-    print(f"Selected {len(cases_to_scan)} cases to scan (Workers: {args.workers}, Baseline Init: {args.init_snapshots}).")
+    print(f"Selected {len(cases_to_scan)} cases to scan out of {len(case_urls)} total mapped cases (Workers: {args.workers}, Baseline Init: {args.init_snapshots}).")
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
+    from requests.adapters import HTTPAdapter
+    from urllib3.util.retry import Retry
     import threading
 
     lock = threading.Lock()
+    thread_local = threading.local()
     total_new = 0
     completed_count = 0
+    error_count = 0
+    save_every = 250 if len(cases_to_scan) > 500 else 25
+    quiet_progress = len(cases_to_scan) > 200
+
+    def get_thread_session():
+        s = getattr(thread_local, 'session', None)
+        if s is None:
+            s = requests.Session()
+            s.headers.update(HEADERS)
+            retry = Retry(total=2, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
+            adapter = HTTPAdapter(pool_connections=4, pool_maxsize=4, max_retries=retry)
+            s.mount('https://', adapter)
+            s.mount('http://', adapter)
+            thread_local.session = s
+        return s
 
     def process_case(ckey, curl):
-        s = requests.Session()
-        s.headers.update(HEADERS)
+        s = get_thread_session()
         try:
             with lock:
                 is_initial = (ckey not in snapshots)
-                snap_snapshot = dict(snapshots)
+                single_snap = {ckey: dict(snapshots[ckey])} if ckey in snapshots else {}
             updates, new_snap = scan_case(
-                s, ckey, curl, cases_db, snap_snapshot,
+                s, ckey, curl, cases_db, single_snap,
                 args.api_key, assistants_db=assistants_db,
                 init_snapshots=args.init_snapshots,
                 recent_days=args.recent_days
@@ -1087,7 +1137,9 @@ def main():
             ckey, updates, new_snap, is_initial, err = future.result()
             
             if err:
-                print(f"[{completed_count}/{len(cases_to_scan)}] Error scanning {ckey}: {err}")
+                error_count += 1
+                if error_count <= 20:
+                    print(f"[{completed_count}/{len(cases_to_scan)}] Error scanning {ckey}: {err}")
                 continue
 
             with lock:
@@ -1095,7 +1147,8 @@ def main():
                     snapshots[ckey] = new_snap
 
                 if args.init_snapshots and is_initial:
-                    print(f"[{completed_count}/{len(cases_to_scan)}] Baseline snapshot initialized for {ckey} ({len(new_snap.get('orders',[]))} orders, {len(new_snap.get('documents',[]))} docs).")
+                    if not quiet_progress or completed_count % 100 == 0 or completed_count == len(cases_to_scan):
+                        print(f"[{completed_count}/{len(cases_to_scan)}] Baseline initialized up to {ckey}.")
                 else:
                     new_for_case = 0
                     for upd in updates:
@@ -1105,9 +1158,10 @@ def main():
                             total_new += 1
                             new_for_case += 1
                             print(f"  + NEW: [{ckey}] {upd['title']}")
-                    print(f"[{completed_count}/{len(cases_to_scan)}] Scanned {ckey} ({new_for_case} new updates).")
+                    if not quiet_progress or new_for_case > 0 or completed_count % 100 == 0 or completed_count == len(cases_to_scan):
+                        print(f"[{completed_count}/{len(cases_to_scan)}] Progress: {ckey} ({new_for_case} new updates, total new so far: {total_new}).")
 
-                if completed_count % 25 == 0:
+                if completed_count % save_every == 0:
                     save_snapshots(snapshots)
                     save_updates(existing_updates[:300])
 
@@ -1116,7 +1170,7 @@ def main():
     save_snapshots(snapshots)
     save_updates(existing_updates)
     prune_completed_compliances()
-    print(f"\nDone! Snapshots stored: {len(snapshots)} cases. Added {total_new} new case update(s). Total updates in store: {len(existing_updates)}")
+    print(f"\nDone! Snapshots stored: {len(snapshots)} cases. Added {total_new} new case update(s). Errors: {error_count}. Total updates in store: {len(existing_updates)}")
 
 if __name__ == "__main__":
     main()
