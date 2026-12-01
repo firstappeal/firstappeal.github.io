@@ -47,7 +47,7 @@ except ImportError:
     HAS_LXML = False
 
 IST = timezone(timedelta(hours=5, minutes=30))
-BASELINE_EPOCH = "2026-12-01T11:00:00+05:30"
+BASELINE_EPOCH = "2026-12-01T11:50:00+05:30"
 BASELINE_MIN_DATE = "2026-12-01"
 
 # Base Directories
