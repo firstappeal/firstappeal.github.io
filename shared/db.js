@@ -426,9 +426,22 @@
       }
 
       const map = new Map();
-      staticCompliances.forEach(item => map.set(String(item.id), item));
-      local.forEach(item => map.set(String(item.id), item));
-      remote.forEach(item => map.set(String(item.id), item));
+      staticCompliances.forEach(item => map.set(String(item.id), { ...item }));
+      local.forEach(item => {
+        const key = String(item.id);
+        const existing = map.get(key);
+        if (existing) {
+          // Preserve local completion/edits while pulling any updated remote metadata
+          map.set(key, { ...existing, ...item });
+        } else {
+          map.set(key, item);
+        }
+      });
+      remote.forEach(item => {
+        const key = String(item.id);
+        const existing = map.get(key);
+        map.set(key, existing ? { ...existing, ...item } : item);
+      });
 
       const merged = Array.from(map.values()).sort((a,b) => new Date(b.created_at || b.order_date || 0) - new Date(a.created_at || a.order_date || 0));
 
@@ -591,9 +604,40 @@
       }
 
       const map = new Map();
-      staticUpdates.forEach(item => map.set(String(item.id), item));
-      local.forEach(item => map.set(String(item.id), item));
-      remote.forEach(item => map.set(String(item.id), item));
+      local.forEach(item => map.set(String(item.id), { ...item }));
+      staticUpdates.forEach(item => {
+        const key = String(item.id);
+        const existing = map.get(key);
+        if (existing) {
+          // Keep user state (reviewed / registered_in_compliance / local AI analysis), refresh remote metadata
+          const mergedItem = {
+            ...existing,
+            ...item,
+            dealing_assistant: item.dealing_assistant || existing.dealing_assistant || '',
+            status: (existing.status === 'registered_in_compliance' || existing.status === 'reviewed')
+              ? existing.status
+              : (item.status || existing.status),
+            compliance_id: existing.compliance_id || item.compliance_id || null
+          };
+          if (existing.ai_analyzed_locally) {
+            mergedItem.gemini_summary = existing.gemini_summary;
+            mergedItem.has_directions = existing.has_directions;
+            mergedItem.directions = existing.directions;
+            mergedItem.deadline_date = existing.deadline_date;
+            mergedItem.coram = existing.coram || item.coram;
+            mergedItem.ai_engine = existing.ai_engine;
+            mergedItem.ai_analyzed_locally = true;
+          }
+          map.set(key, mergedItem);
+        } else {
+          map.set(key, { ...item });
+        }
+      });
+      remote.forEach(item => {
+        const key = String(item.id);
+        const existing = map.get(key);
+        map.set(key, existing ? { ...existing, ...item } : item);
+      });
 
       const merged = Array.from(map.values()).sort((a,b) => {
         const da = new Date(b.detected_at || b.date_detected || b.created_at || 0);

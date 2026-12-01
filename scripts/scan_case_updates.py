@@ -250,6 +250,13 @@ def parse_date_dmy(raw):
     
     return raw
 
+def clean_ws(val):
+    return re.sub(r'\s+', ' ', str(val or '')).strip()
+
+def is_no_record_text(val):
+    low = clean_ws(val).lower()
+    return (not low) or ('no record' in low) or ('record not found' in low) or ('no data' in low)
+
 def parse_status_page(html_text):
     """
     Parses a Patna High Court Case Status page HTML.
@@ -259,7 +266,7 @@ def parse_status_page(html_text):
       orders: list of dicts (with button submit names)
       judgments: list of dicts
       proceedings: list of dicts
-      metadata: dict of case header info
+      form_tokens: dict of ASP.NET hidden form fields
     """
     soup = BeautifulSoup(html_text, 'html.parser')
     
@@ -279,10 +286,10 @@ def parse_status_page(html_text):
     doc_table = soup.find(id='ctl00_MainContent_gvCD')
     if doc_table:
         for tr in doc_table.find_all('tr')[1:]:
-            tds = [td.get_text(strip=True) for td in tr.find_all('td')]
+            tds = [clean_ws(td.get_text()) for td in tr.find_all('td')]
             if len(tds) >= 6:
                 doc_type, letter_no, letter_dt, recv_dt, recv_from, hc_ref = tds[:6]
-                if doc_type and doc_type != 'NO RECORDS':
+                if not is_no_record_text(doc_type):
                     documents.append({
                         "doc_type": doc_type,
                         "letter_no": letter_no,
@@ -298,10 +305,11 @@ def parse_status_page(html_text):
     ao_table = soup.find(id='ctl00_MainContent_gvAO')
     if ao_table:
         for tr in ao_table.find_all('tr')[1:]:
-            tds = [td.get_text(strip=True) for td in tr.find_all('td')]
+            tds = [clean_ws(td.get_text()) for td in tr.find_all('td')]
             if len(tds) >= 5:
                 ao_no, filing_dt, filed_by, adv_name, doc_type = tds[:5]
-                if ao_no and ao_no != 'NO RECORDS':
+                ao_no = ao_no.replace(' / ', '/').replace('/ ', '/').replace(' /', '/')
+                if not is_no_record_text(ao_no):
                     ao_filings.append({
                         "ao_number": ao_no,
                         "filing_date": parse_date_dmy(filing_dt),
@@ -318,19 +326,20 @@ def parse_status_page(html_text):
         for tr in orders_table.find_all('tr')[1:]:
             tds = tr.find_all('td')
             if len(tds) >= 6:
-                txts = [td.get_text(strip=True) for td in tds]
-                if txts[0] and 'no record' not in txts[0].lower():
+                txts = [clean_ws(td.get_text()) for td in tds]
+                if not is_no_record_text(txts[0]):
                     btn = tr.find('input', type='submit')
                     btn_name = btn['name'] if btn else ""
+                    ord_dt = parse_date_dmy(txts[4]) if len(txts) > 4 else ""
                     orders.append({
                         "order_number": txts[0],
                         "case_number": txts[1] if len(txts) > 1 else "",
                         "petitioner": txts[2] if len(txts) > 2 else "",
                         "respondent": txts[3] if len(txts) > 3 else "",
-                        "order_date": parse_date_dmy(txts[4]) if len(txts) > 4 else "",
+                        "order_date": ord_dt,
                         "email_sent": txts[5] if len(txts) > 5 else "",
                         "button_name": btn_name,
-                        "key": f"ord_{txts[0]}_{parse_date_dmy(txts[4])}"
+                        "key": f"ord_{txts[0]}_{ord_dt}"
                     })
 
     # 4. Judgments (ctl00_MainContent_gvJudgment1)
@@ -340,15 +349,21 @@ def parse_status_page(html_text):
         for tr in judg_table.find_all('tr')[1:]:
             tds = tr.find_all('td')
             if len(tds) >= 3:
-                txts = [td.get_text(strip=True) for td in tds]
-                if txts[0] and 'record not found' not in txts[0].lower():
+                txts = [clean_ws(td.get_text()) for td in tds]
+                if not is_no_record_text(txts[0]):
                     btn = tr.find('input', type='submit')
                     btn_name = btn['name'] if btn else ""
+                    jdg_dt = ""
+                    for col_val in txts[1:]:
+                        parsed = parse_date_dmy(col_val)
+                        if re.match(r'^\d{4}-\d{2}-\d{2}$', parsed):
+                            jdg_dt = parsed
+                            break
                     judgments.append({
                         "judgment_number": txts[0],
-                        "judgment_date": parse_date_dmy(txts[1]) if len(txts) > 1 else "",
+                        "judgment_date": jdg_dt,
                         "button_name": btn_name,
-                        "key": f"jdg_{txts[0]}_{parse_date_dmy(txts[1])}"
+                        "key": f"jdg_{txts[0]}_{jdg_dt}"
                     })
 
     # 5. Proceedings / Next Listing (ctl00_MainContent_gvProceedings)
@@ -356,16 +371,17 @@ def parse_status_page(html_text):
     proc_table = soup.find(id='ctl00_MainContent_gvProceedings')
     if proc_table:
         for tr in proc_table.find_all('tr')[1:]:
-            tds = [td.get_text(strip=True) for td in tr.find_all('td')]
+            tds = [clean_ws(td.get_text()) for td in tr.find_all('td')]
             if len(tds) >= 5:
                 court, purpose, listing_dt, action, next_dt = tds[:5]
-                proceedings.append({
-                    "court": court,
-                    "purpose": purpose,
-                    "listing_date": parse_date_dmy(listing_dt),
-                    "action": action,
-                    "next_listing_date": parse_date_dmy(next_dt)
-                })
+                if not is_no_record_text(purpose) or not is_no_record_text(court):
+                    proceedings.append({
+                        "court": court,
+                        "purpose": purpose,
+                        "listing_date": parse_date_dmy(listing_dt),
+                        "action": action,
+                        "next_listing_date": parse_date_dmy(next_dt)
+                    })
 
     form_tokens = {
         "viewstate": viewstate,
@@ -411,99 +427,271 @@ def extract_pdf_text(pdf_path):
         print(f"Error reading PDF {pdf_path}: {e}")
         return ""
 
+def extract_coram(text):
+    """Extract Hon'ble Judge / Coram name from Patna High Court order text."""
+    if not text:
+        return ""
+    m = re.search(r'CORAM\s*:\s*([^\n]+)', text, re.IGNORECASE)
+    if m:
+        return clean_ws(m.group(1))
+    m2 = re.search(r'(HONOURABLE\s+(?:MR\.|MRS\.|MS\.|DR\.)?\s*JUSTICE[^\n]+)', text, re.IGNORECASE)
+    if m2:
+        return clean_ws(m2.group(1))
+    return ""
+
+def prepare_order_body(text):
+    """
+    Isolate operative part of Patna High Court order (from Appearance/CORAM/ORAL ORDER onward)
+    so long party-name blocks don't truncate or confuse analysis.
+    """
+    if not text:
+        return ""
+    m = re.search(r'(?:CORAM\s*:|ORAL\s+ORDER|JUDGMENT\s+AND\s+ORDER|C\.A\.V\.\s+JUDGMENT)', text, re.IGNORECASE)
+    if m:
+        # Keep brief case title + operative portion
+        head = "\n".join(text[:m.start()].splitlines()[:4])
+        return (head + "\n" + text[m.start():]).strip()
+    return text.strip()
+
+def is_recent_date(date_str, recent_days=7):
+    """Returns True if YYYY-MM-DD date_str falls within the last recent_days."""
+    if not date_str:
+        return False
+    try:
+        dt = datetime.strptime(date_str.split('T')[0], '%Y-%m-%d')
+        return (datetime.now() - dt).days <= recent_days
+    except Exception:
+        return False
+
+def resolve_assistant_name(assistants_db, case_no, case_year, case_key=""):
+    if not assistants_db:
+        return ""
+    candidates = [
+        f"{case_no}/{case_year}" if case_no and case_year else "",
+        str(case_no or ""),
+        str(case_key or ""),
+    ]
+    for c in candidates:
+        if c and assistants_db.get(c):
+            return clean_ws(assistants_db[c])
+    return ""
+
+def load_priority_case_keys(existing_updates):
+    """
+    Collects high-priority case keys to check first on every run:
+      1. Cases listed in recent Patna HC Cause Lists (Supabase cause_lists, last 14 days)
+      2. Cases with pending Compliances (shared/compliances_data.js)
+      3. Cases already tracked in Case Updates
+    """
+    priority = []
+    seen = set()
+
+    def add_key(k):
+        if not k:
+            return
+        k = str(k).strip().upper()
+        if not re.match(r'^(FA|MA|SA)/\d+/\d+$', k):
+            if re.match(r'^\d+/\d+$', k):
+                k = f"FA/{k}"
+            else:
+                return
+        if k not in seen:
+            seen.add(k)
+            priority.append(k)
+
+    # 1. Existing case updates
+    for u in (existing_updates or []):
+        add_key(u.get('case_key'))
+
+    # 2. Active compliances
+    if os.path.exists(COMPLIANCES_JS_PATH):
+        try:
+            content = open(COMPLIANCES_JS_PATH, 'r', encoding='utf-8').read()
+            m = re.search(r'const COMPLIANCES_DATA = (\[[\s\S]*?\]);', content)
+            if m:
+                for c in json.loads(m.group(1)):
+                    if c.get('status') != 'complied' and c.get('case_no') and c.get('case_year'):
+                        add_key(f"{c['case_no']}/{c['case_year']}")
+        except Exception:
+            pass
+
+    # 3. Recent Supabase cause_lists
+    try:
+        db_js_path = os.path.join(SHARED_DIR, 'db.js')
+        if os.path.exists(db_js_path):
+            db_js = open(db_js_path, 'r', encoding='utf-8').read()
+            m_url = re.search(r"SUPA_URL\s*=\s*'([^']+)'", db_js)
+            m_key = re.search(r"SUPA_KEY\s*=\s*'([^']+)'", db_js)
+            if m_url and m_key:
+                hdr = {'apikey': m_key.group(1), 'Authorization': 'Bearer ' + m_key.group(1)}
+                r = requests.get(
+                    f"{m_url.group(1)}/rest/v1/cause_lists?select=date,cases&order=id.desc&limit=20",
+                    headers=hdr,
+                    timeout=10
+                )
+                if r.status_code == 200:
+                    for row in r.json():
+                        for c in (row.get('cases') or []):
+                            if isinstance(c, dict):
+                                cno = c.get('case_no') or ''
+                                nat = c.get('nature') or 'FA'
+                                if cno:
+                                    add_key(cno if '/' in cno and cno[:2].isalpha() else f"{nat}/{cno}")
+    except Exception:
+        pass
+
+    return priority
+
 def rule_based_order_analyzer(text, order_date_str=""):
     """
     Heuristic legal parser as fallback or supplement to Gemini.
     Detects judicial directions, listings, deadlines, and benched orders.
     """
-    summary = "Court order recorded on proceedings."
-    directions = ""
+    coram = extract_coram(text)
+    body = prepare_order_body(text)
+    if not body or len(body.strip()) < 15:
+        return {
+            "gemini_summary": "Order PDF recorded (no selectable text found — may be a scanned order). Click 'View Order PDF' to inspect or run AI Order Reader.",
+            "has_directions": False,
+            "directions": "",
+            "deadline_date": "",
+            "coram": coram
+        }
+
+    directions_list = []
     has_directions = False
     deadline_date = ""
 
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
-    
-    # 1. Search for listing directions e.g. "List this case on 03.11.2026", "put up on 15-12-2026"
-    m_list = re.search(r'(?:list|put\s*up|place)\s+(?:this\s+case|the\s+matter|under\s+the\s+heading)?\s*(?:on|for\s+hearing\s+on)?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})', text, re.IGNORECASE)
+    # 1. Explicit next listing / compliance date patterns
+    m_list = re.search(
+        r'(?:list|put\s*up|place|adjourn(?:ed)?|post(?:ed)?|re-?list|next\s+date)\s+(?:this\s+(?:case|appeal|matter)|the\s+matter|it|under\s+the\s+heading[^0-9]{0,40})?\s*(?:on|to|for\s+hearing\s+on|again\s+on)?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})',
+        body,
+        re.IGNORECASE
+    )
     if m_list:
-        has_directions = True
         raw_dt = m_list.group(1)
-        deadline_date = parse_date_dmy(raw_dt)
-        directions = f"List this case on {raw_dt} for further hearing."
+        parsed_dt = parse_date_dmy(raw_dt)
+        if re.match(r'^\d{4}-\d{2}-\d{2}$', parsed_dt):
+            has_directions = True
+            deadline_date = parsed_dt
+            directions_list.append(f"List / take up the case on {raw_dt}.")
 
-    # 2. Search for weeks duration e.g. "within four weeks", "within 4 weeks"
-    m_weeks = re.search(r'within\s+([a-zA-Z0-9]+)\s+weeks?', text, re.IGNORECASE)
-    if m_weeks and not deadline_date and order_date_str:
-        num_map = {'one':1, 'two':2, 'three':3, 'four':4, 'six':6, 'eight':8}
-        w_val = m_weeks.group(1).lower()
-        w_int = num_map.get(w_val, None)
-        if not w_int and w_val.isdigit():
-            w_int = int(w_val)
-        if w_int:
+    # 2. Duration-based deadline: "within four weeks", "after 2 weeks", "within 15 days", "within two months"
+    m_dur = re.search(
+        r'(?:within|after|period\s+of|returnable\s+(?:within|in)|time\s+of)\s+([a-zA-Z0-9]+)\s+(weeks?|days?|months?)',
+        body,
+        re.IGNORECASE
+    )
+    if m_dur:
+        num_map = {
+            'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6,
+            'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10, 'eleven': 11, 'twelve': 12
+        }
+        val_str = m_dur.group(1).lower()
+        unit = m_dur.group(2).lower()
+        n_val = int(val_str) if val_str.isdigit() else num_map.get(val_str)
+        if n_val and order_date_str:
             try:
                 base_dt = datetime.strptime(order_date_str, '%Y-%m-%d')
-                comp_dt = base_dt + timedelta(weeks=w_int)
-                deadline_date = comp_dt.strftime('%Y-%m-%d')
+                delta_days = n_val * 7 if unit.startswith('week') else (n_val * 30 if unit.startswith('month') else n_val)
+                comp_dt = base_dt + timedelta(days=delta_days)
+                if not deadline_date:
+                    deadline_date = comp_dt.strftime('%Y-%m-%d')
                 has_directions = True
-                directions += f" Compliance directed within {w_val} weeks (by {deadline_date})."
+                directions_list.append(f"Compliance directed within {val_str} {unit} (by {comp_dt.strftime('%d-%m-%Y')}).")
             except Exception:
                 pass
 
-    # 3. Detect key judicial actions
+    # 3. Detect specific Patna High Court judicial directives
     actions_found = []
-    if re.search(r'\breconstruct(?:ed)?\s+paperbook', text, re.IGNORECASE):
-        actions_found.append("Heard on reconstructed paperbooks")
-    if re.search(r'\bcall\s+for\s+(?:the\s+)?(?:lower\s+court\s+records?|lcr)\b', text, re.IGNORECASE):
-        actions_found.append("Call for Lower Court Records (LCR)")
-        has_directions = True
-    if re.search(r'\bissue\s+notice\b', text, re.IGNORECASE):
-        actions_found.append("Issue notice to respondent(s)")
-        has_directions = True
-    if re.search(r'\bfile\s+(?:counter\s+affidavit|rejoinder|written\s+statement)\b', text, re.IGNORECASE):
-        actions_found.append("File affidavit / counter statement")
-        has_directions = True
+    directive_checks = [
+        (r'\breconstruct(?:ed)?\s+paperbook', "Heard on reconstructed paperbooks", False),
+        (r'\bcall\s+for\s+(?:the\s+)?(?:lower\s+court\s+records?|l\.?c\.?r\.?)\b', "Call for Lower Court Records (LCR)", True),
+        (r'\bissue\s+(?:appeal\s+|show[- ]?cause\s+)?notice', "Issue notice to respondent(s)", True),
+        (r'\b(?:talbana|requisites|registered\s+cover)\b', "File requisites / talbana / registered cover", True),
+        (r'\bfile\s+(?:counter\s+affidavit|supplementary\s+affidavit|rejoinder|written\s+statement|reply)\b', "File affidavit / reply", True),
+        (r'\b(?:deficit\s+court\s+fee|remove\s+(?:the\s+)?defects?|stamp\s+report)\b', "Remove defects / comply with stamp report", True),
+        (r'\bsubstitut(?:e|ion)\b', "Substitution / legal heirs steps directed", True),
+        (r'\b(?:interim\s+order|stay(?:ed)?|status\s+quo)\b', "Interim stay / status quo order passed", True),
+        (r'\badmitted?\b', "Appeal admitted for hearing", False),
+        (r'\b(?:dismissed|disposed\s+of|allowed)\b', "Matter disposed / final order passed", False),
+    ]
+    for pattern, label, requires_action in directive_checks:
+        if re.search(pattern, body, re.IGNORECASE):
+            actions_found.append(label)
+            if requires_action:
+                has_directions = True
+                directions_list.append(label + ".")
 
-    if actions_found:
+    # 4. Extract clean operative sentences for summary (start after CORAM/ORAL ORDER header)
+    m_op = re.search(r'(?:ORAL\s+ORDER|JUDGMENT(?:\s+AND\s+ORDER)?|C\.A\.V\.\s+JUDGMENT|\b\d{1,2}[-./]\d{1,2}[-./]\d{4}\b)\s*\n([\s\S]+)', body, re.IGNORECASE)
+    op_source = m_op.group(1) if m_op else body
+    op_lines = []
+    for raw_line in op_source.splitlines():
+        l = clean_ws(raw_line)
+        if not l or len(l) < 8:
+            continue
+        if re.match(r'^[=\-_./\s]+$', l):
+            continue
+        if re.match(r'^(CORAM|ORAL\s+ORDER|JUDGMENT|IN\s+THE\s+HIGH\s+COURT|Patna\s+High\s+Court|\(\s*.*\s*,\s*J\.?\s*\)|[A-Za-z]+/-|\d{1,2}[-./]\d{1,2}[-./]\d{4}|\d+/\d+|\d+|U)$', l, re.IGNORECASE):
+            continue
+        if re.search(r'\b(FIRST\s+APPEAL|CNR\s+No\.|For\s+the\s+(Appellant|Respondent))\b', l, re.IGNORECASE):
+            continue
+        op_lines.append(l)
+
+    operative_text = " ".join(op_lines)
+    if operative_text:
+        sentences = re.split(r'(?<=[a-zA-Z)]{2}[.!?])\s+', operative_text)
+        summary = " ".join(sentences[:3])[:420].strip()
+        if actions_found and len(summary) < 40:
+            summary = "; ".join(actions_found) + ". " + summary
+    elif actions_found:
         summary = "; ".join(actions_found) + "."
-    elif lines:
-        # Pick relevant paragraph
-        for para in lines[-8:]:
-            if len(para) > 30 and not para.startswith("=") and not para.startswith("CORAM"):
-                summary = para
-                break
+    else:
+        summary = "Court order passed and recorded on proceedings."
+
+    directions = " ".join(dict.fromkeys(directions_list)).strip()
+    if has_directions and not directions:
+        directions = "; ".join(actions_found) or "Compliance required as per court order."
 
     return {
         "gemini_summary": summary,
         "has_directions": has_directions,
-        "directions": directions.strip() or ("Action required as directed in court order." if has_directions else ""),
-        "deadline_date": deadline_date
+        "directions": directions,
+        "deadline_date": deadline_date,
+        "coram": coram
     }
 
 def analyze_order_with_gemini(text, order_date_str, api_key=None):
     """
-    Sends the extracted order text to Gemini for professional legal summarization,
-    directive identification, and deadline calculation.
+    Sends the extracted order text to Gemini REST API (gemini-2.5-flash with fallback)
+    for professional legal summarization, directive identification, and deadline calculation.
     """
+    coram = extract_coram(text)
+    if not text or len(text.strip()) < 15:
+        return rule_based_order_analyzer(text or "", order_date_str)
+
     if not api_key:
         api_key = os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
 
     if not api_key:
-        print("  [Gemini] No GEMINI_API_KEY provided; using rule-based legal analyzer.")
+        print("  [Gemini] No GEMINI_API_KEY provided; using enhanced legal analyzer.")
         return rule_based_order_analyzer(text, order_date_str)
 
+    focused_text = prepare_order_body(text)[:14000]
     prompt = f"""You are a specialized legal clerk analyzing a court order from the High Court of Judicature at Patna.
 Order Date: {order_date_str or 'Unknown'}
 
-Here is the full text of the court order:
+Here is the text of the court order:
 \"\"\"
-{text[:12000]}
+{focused_text}
 \"\"\"
 
 Please analyze this court order and return ONLY a valid JSON object with the following fields:
 1. "summary": A clear, professional 2-3 sentence summary of what the court ordered or recorded.
-2. "has_directions": Boolean true if the court gave any directions, compliance instructions, scheduled next hearing, called for records, directed filing, or set conditions; false if purely disposed/adjourned with no orders.
-3. "directions": Specific text of the directions issued by the Court (e.g. "List this case on 03.11.2026 for hearing", "Issue notice returnable in 4 weeks", "Lower court records be requisitioned").
-4. "deadline_date": The deadline date in YYYY-MM-DD format if a specific date or period is stated (calculate date if given as "within X weeks" from order date). If no date can be identified, set to null.
+2. "has_directions": Boolean true if the court gave any directions, compliance instructions, scheduled next hearing, called for records (LCR), directed filing/notice/talbana/deficit fee removal, or set conditions; false if purely disposed with no pending steps.
+3. "directions": Specific text of the directions issued by the Court (e.g. "List this case on 03.11.2026 for hearing", "Issue notice returnable in 4 weeks", "Lower court records be requisitioned"). Empty string if none.
+4. "deadline_date": The deadline date in YYYY-MM-DD format if a specific date or period is stated (calculate exact date if given as "within X weeks/days/months" from Order Date). If no date can be identified, set to null.
 
 Output JSON format ONLY:
 {{
@@ -513,33 +701,52 @@ Output JSON format ONLY:
   "deadline_date": "YYYY-MM-DD"
 }}"""
 
-    try:
-        import google.generativeai as genai
-        genai.configure(api_key=api_key)
-        model = genai.GenerativeModel('gemini-1.5-flash')
-        response = model.generate_content(prompt)
-        resp_text = response.text.strip()
-        
-        # Clean JSON markdown if wrapped
-        if resp_text.startswith("```"):
-            resp_text = re.sub(r'^```(?:json)?\s*', '', resp_text)
-            resp_text = re.sub(r'\s*```$', '', resp_text)
-        
-        parsed = json.loads(resp_text)
-        return {
-            "gemini_summary": parsed.get("summary", ""),
-            "has_directions": bool(parsed.get("has_directions", False)),
-            "directions": parsed.get("directions", ""),
-            "deadline_date": parsed.get("deadline_date") or ""
-        }
-    except Exception as e:
-        print(f"  [Gemini API Error]: {e}. Falling back to rule-based parser.")
-        return rule_based_order_analyzer(text, order_date_str)
+    models_to_try = ['gemini-2.5-flash', 'gemini-2.0-flash']
+    for model_name in models_to_try:
+        try:
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            body = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.1,
+                    "responseMimeType": "application/json"
+                }
+            }
+            resp = requests.post(endpoint, json=body, timeout=30)
+            if resp.status_code != 200:
+                print(f"  [Gemini REST {model_name} HTTP {resp.status_code}]: {resp.text[:180]}")
+                continue
+            data = resp.json()
+            candidates = data.get("candidates") or []
+            if not candidates:
+                continue
+            parts = candidates[0].get("content", {}).get("parts", [])
+            resp_text = "".join(p.get("text", "") for p in parts).strip()
+            if resp_text.startswith("```"):
+                resp_text = re.sub(r'^```(?:json)?\s*', '', resp_text)
+                resp_text = re.sub(r'\s*```$', '', resp_text)
+            parsed = json.loads(resp_text)
+            return {
+                "gemini_summary": clean_ws(parsed.get("summary", "")) or "Court order summarized.",
+                "has_directions": bool(parsed.get("has_directions", False)),
+                "directions": clean_ws(parsed.get("directions", "")),
+                "deadline_date": parsed.get("deadline_date") or "",
+                "coram": coram
+            }
+        except Exception as e:
+            print(f"  [Gemini REST {model_name} Error]: {e}")
 
-def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, sample_html=None, assistants_db=None):
+    print("  [Gemini] Falling back to enhanced rule-based legal analyzer.")
+    return rule_based_order_analyzer(text, order_date_str)
+
+def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, sample_html=None, assistants_db=None, init_snapshots=False, recent_days=7):
     """
     Scans a single case for changes against stored snapshot.
-    Returns: list of new update events.
+    Returns: (new_updates, updated_snapshot_dict)
+    Safety: When scanning an un-snapshotted case (first time):
+      - If init_snapshots=True: records baseline snapshot ONLY without downloading PDFs or emitting events.
+      - If init_snapshots=False: only downloads/emits items dated within last `recent_days` days,
+        absorbing all older historical items into the baseline snapshot cleanly.
     """
     case_type = "First Appeal"
     case_code = "FA"
@@ -552,9 +759,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
         case_no = m.group(2)
         case_year = m.group(3)
 
-    da_name = ""
-    if assistants_db:
-        da_name = assistants_db.get(f"{case_no}/{case_year}", "") or assistants_db.get(case_no, "")
+    da_name = resolve_assistant_name(assistants_db, case_no, case_year, case_key)
 
     db_entry = cases_db.get(case_key, {})
     appellant = db_entry.get('appellant', '')
@@ -571,14 +776,14 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 html_text = resp.text
             else:
                 print(f"  HTTP {resp.status_code} for {case_key}")
-                return []
+                return [], None
         except Exception as e:
             print(f"  Failed to fetch status page for {case_key}: {e}")
-            return []
+            return [], None
 
     documents, ao_filings, orders, judgments, proceedings, form_tokens = parse_status_page(html_text)
 
-    # Load existing snapshot for this case
+    is_first_snapshot = (case_key not in snapshots)
     case_snap = snapshots.get(case_key, {
         "documents": [],
         "ao_filings": [],
@@ -596,10 +801,18 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
     new_updates = []
     now_iso = datetime.now().isoformat()
 
+    def should_emit_item(item_date):
+        if init_snapshots:
+            return False
+        if not is_first_snapshot:
+            return True
+        # First time seeing this case in daily monitor: only emit genuinely recent activity
+        return is_recent_date(item_date, recent_days=recent_days)
+
     # 1. Check New Documents Received
     for doc in documents:
-        if doc["key"] not in known_doc_keys:
-            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_doc_{int(time.time()*1000)%1000000}"
+        if doc["key"] not in known_doc_keys and should_emit_item(doc.get("receiving_date")):
+            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_doc_{re.sub(r'[^a-zA-Z0-9]', '', doc['hc_ref_no'] or doc['receiving_date'])}"
             title = f"New Document Received: {doc['doc_type']}"
             details = f"{doc['doc_type']} received from {doc['received_from']} vide Letter No. {doc['letter_no']} dated {doc['letter_date']} (HC Ref: {doc['hc_ref_no']})"
             new_updates.append({
@@ -622,6 +835,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "hc_ref_no": doc['hc_ref_no'],
                 "detected_at": now_iso,
                 "status": "new",
+                "order_url": status_url,
                 "has_directions": False,
                 "directions": "",
                 "deadline_date": "",
@@ -630,8 +844,8 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
 
     # 2. Check New AO Filings
     for ao in ao_filings:
-        if ao["key"] not in known_ao_keys:
-            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_ao_{int(time.time()*1000)%1000000}"
+        if ao["key"] not in known_ao_keys and should_emit_item(ao.get("filing_date")):
+            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_ao_{re.sub(r'[^a-zA-Z0-9]', '', ao['ao_number'])}"
             title = f"New AO Filing: {ao['document_type'] or 'Filing'}"
             details = f"AO No: {ao['ao_number']} filed by {ao['filed_by']} through Advocate {ao['advocate_name']}. Document: {ao['document_type']}"
             new_updates.append({
@@ -653,6 +867,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "document_type": ao['document_type'],
                 "detected_at": now_iso,
                 "status": "new",
+                "order_url": status_url,
                 "has_directions": False,
                 "directions": "",
                 "deadline_date": "",
@@ -661,12 +876,11 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
 
     # 3. Check New Orders
     for ord_item in orders:
-        if ord_item["key"] not in known_ord_keys:
+        if ord_item["key"] not in known_ord_keys and should_emit_item(ord_item.get("order_date")):
             print(f"  [Order Detected]: {case_key} Order No. {ord_item['order_number']} dt. {ord_item['order_date']}")
             pdf_fname = f"{case_code}_{case_no}_{case_year}_Order_{ord_item['order_number']}.pdf"
             pdf_path = os.path.join(PDF_DIR, pdf_fname)
             
-            # Download PDF if button name is available and not already downloaded
             extracted_text = ""
             if not os.path.exists(pdf_path) and ord_item.get("button_name"):
                 download_order_pdf(session, status_url, form_tokens, ord_item["button_name"], pdf_path)
@@ -674,7 +888,6 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
             if os.path.exists(pdf_path):
                 extracted_text = extract_pdf_text(pdf_path)
 
-            # Analyze order text with Gemini
             analysis = analyze_order_with_gemini(extracted_text, ord_item['order_date'], api_key)
             
             upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_ord{ord_item['order_number']}"
@@ -695,6 +908,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "title": title,
                 "order_number": ord_item['order_number'],
                 "order_date": ord_item['order_date'],
+                "coram": analysis.get("coram") or "Patna High Court",
                 "detected_at": now_iso,
                 "status": "new",
                 "order_url": status_url,
@@ -709,7 +923,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
 
     # 4. Check New Judgments
     for jdg in judgments:
-        if jdg["key"] not in known_jdg_keys:
+        if jdg["key"] not in known_jdg_keys and should_emit_item(jdg.get("judgment_date")):
             pdf_fname = f"{case_code}_{case_no}_{case_year}_Judgment_{jdg['judgment_number']}.pdf"
             pdf_path = os.path.join(PDF_DIR, pdf_fname)
             extracted_text = ""
@@ -735,6 +949,8 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "title": f"New Judgment Passed ({jdg['judgment_number']})",
                 "judgment_number": jdg['judgment_number'],
                 "judgment_date": jdg['judgment_date'],
+                "order_date": jdg['judgment_date'],
+                "coram": analysis.get("coram") or "Patna High Court",
                 "detected_at": now_iso,
                 "status": "new",
                 "order_url": status_url,
@@ -747,8 +963,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "details": f"Judgment No: {jdg['judgment_number']}, Date: {jdg['judgment_date']}"
             })
 
-    # Update snapshot for this case
-    snapshots[case_key] = {
+    updated_snap = {
         "documents": [d["key"] for d in documents],
         "ao_filings": [a["key"] for a in ao_filings],
         "orders": [o["key"] for o in orders],
@@ -757,16 +972,17 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
         "last_scanned_at": now_iso
     }
 
-    return new_updates
+    return new_updates, updated_snap
 
 def main():
     parser = argparse.ArgumentParser(description="Patna High Court Case Status Monitor & Order AI")
     parser.add_argument('--single-case', type=str, help="Specific case key to scan (e.g. FA/227/1966)")
-    parser.add_argument('--limit', type=int, default=10, help="Maximum number of cases to check in this run")
+    parser.add_argument('--limit', type=int, default=120, help="Maximum number of cases to check in this run")
+    parser.add_argument('--recent-days', type=int, default=7, help="For newly snapshotted cases, only emit updates within this many days")
     parser.add_argument('--test-sample', type=str, help="Path to offline HTML sample file for verification")
     parser.add_argument('--api-key', type=str, help="Google Gemini API key")
-    parser.add_argument('--init-snapshots', action='store_true', help="Initialize baseline snapshots without creating duplicate events")
-    parser.add_argument('--workers', type=int, default=4, help="Concurrent worker threads (default: 4)")
+    parser.add_argument('--init-snapshots', action='store_true', help="Initialize baseline snapshots without downloading PDFs or creating events")
+    parser.add_argument('--workers', type=int, default=8, help="Concurrent worker threads (default: 8)")
     parser.add_argument('--all', action='store_true', help="Scan all mapped cases")
     parser.add_argument('--prune-only', action='store_true', help="Only run compliance 15-day auto-pruning maintenance and exit")
     args = parser.parse_args()
@@ -788,6 +1004,13 @@ def main():
     existing_updates = load_existing_updates()
     updates_map = {u["id"]: u for u in existing_updates}
 
+    # Backfill dealing_assistant on any existing updates missing it
+    for upd in existing_updates:
+        if not upd.get("dealing_assistant"):
+            upd["dealing_assistant"] = resolve_assistant_name(
+                assistants_db, upd.get("case_no"), upd.get("case_year"), upd.get("case_key")
+            )
+
     session = requests.Session()
     session.headers.update(HEADERS)
 
@@ -795,7 +1018,12 @@ def main():
         sample_path = args.test_sample
         print(f"Running in offline TEST mode using sample: {sample_path}")
         target_case = args.single_case or "FA/227/1966"
-        sample_updates = scan_case(session, target_case, "https://patnahighcourt.gov.in/", cases_db, snapshots, args.api_key, sample_html=sample_path, assistants_db=assistants_db)
+        sample_updates, _ = scan_case(
+            session, target_case, "https://patnahighcourt.gov.in/",
+            cases_db, snapshots, args.api_key,
+            sample_html=sample_path, assistants_db=assistants_db,
+            init_snapshots=args.init_snapshots, recent_days=args.recent_days
+        )
         print(f"Test run completed. Detected {len(sample_updates)} potential updates.")
         for u in sample_updates:
             print(f"  [{u['update_type'].upper()}] {u['title']} (DA: {u.get('dealing_assistant')})")
@@ -815,12 +1043,15 @@ def main():
     elif args.all:
         cases_to_scan = list(case_urls.items())
     else:
-        # Prioritize cases that haven't been scanned recently
-        sorted_keys = sorted(
-            case_urls.keys(),
+        # Prioritize active Cause List & Compliance cases, then oldest/unscanned cases
+        priority_keys = [k for k in load_priority_case_keys(existing_updates) if k in case_urls]
+        priority_set = set(priority_keys)
+        rest_keys = sorted(
+            [k for k in case_urls.keys() if k not in priority_set],
             key=lambda k: snapshots.get(k, {}).get("last_scanned_at", "1970-01-01")
         )
-        for k in sorted_keys[:args.limit]:
+        ordered_keys = priority_keys + rest_keys
+        for k in ordered_keys[:args.limit]:
             cases_to_scan.append((k, case_urls[k]))
 
     print(f"Selected {len(cases_to_scan)} cases to scan (Workers: {args.workers}, Baseline Init: {args.init_snapshots}).")
@@ -838,28 +1069,33 @@ def main():
         try:
             with lock:
                 is_initial = (ckey not in snapshots)
-                # Pass a copy of the case snapshot
-                snap_copy = dict(snapshots.get(ckey, {}))
-            
-            # Run scan
-            updates = scan_case(s, ckey, curl, cases_db, snapshots, args.api_key, assistants_db=assistants_db)
-            return ckey, updates, is_initial, None
+                snap_snapshot = dict(snapshots)
+            updates, new_snap = scan_case(
+                s, ckey, curl, cases_db, snap_snapshot,
+                args.api_key, assistants_db=assistants_db,
+                init_snapshots=args.init_snapshots,
+                recent_days=args.recent_days
+            )
+            return ckey, updates, new_snap, is_initial, None
         except Exception as exc:
-            return ckey, [], False, exc
+            return ckey, [], None, False, exc
 
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
         futures = {executor.submit(process_case, ckey, curl): ckey for (ckey, curl) in cases_to_scan}
         for future in as_completed(futures):
             completed_count += 1
-            ckey, updates, is_initial, err = future.result()
+            ckey, updates, new_snap, is_initial, err = future.result()
             
             if err:
                 print(f"[{completed_count}/{len(cases_to_scan)}] Error scanning {ckey}: {err}")
                 continue
 
             with lock:
+                if new_snap is not None:
+                    snapshots[ckey] = new_snap
+
                 if args.init_snapshots and is_initial:
-                    print(f"[{completed_count}/{len(cases_to_scan)}] Baseline snapshot initialized for {ckey} ({len(snapshots.get(ckey,{}).get('orders',[]))} orders, {len(snapshots.get(ckey,{}).get('documents',[]))} docs).")
+                    print(f"[{completed_count}/{len(cases_to_scan)}] Baseline snapshot initialized for {ckey} ({len(new_snap.get('orders',[]))} orders, {len(new_snap.get('documents',[]))} docs).")
                 else:
                     new_for_case = 0
                     for upd in updates:
@@ -868,19 +1104,19 @@ def main():
                             existing_updates.insert(0, upd)
                             total_new += 1
                             new_for_case += 1
-                            print(f"  + NEW: {upd['title']}")
+                            print(f"  + NEW: [{ckey}] {upd['title']}")
                     print(f"[{completed_count}/{len(cases_to_scan)}] Scanned {ckey} ({new_for_case} new updates).")
 
-                # Periodically save snapshots every 20 cases
-                if completed_count % 20 == 0:
+                if completed_count % 25 == 0:
                     save_snapshots(snapshots)
-                    save_updates(existing_updates)
+                    save_updates(existing_updates[:300])
 
-    # Final save
+    # Keep newest 300 updates so dataset stays lightweight
+    existing_updates = existing_updates[:300]
     save_snapshots(snapshots)
     save_updates(existing_updates)
     prune_completed_compliances()
-    print(f"\nDone! Baseline snapshots saved ({len(snapshots)} cases). Added {total_new} new case update(s). Total updates in store: {len(existing_updates)}")
+    print(f"\nDone! Snapshots stored: {len(snapshots)} cases. Added {total_new} new case update(s). Total updates in store: {len(existing_updates)}")
 
 if __name__ == "__main__":
     main()

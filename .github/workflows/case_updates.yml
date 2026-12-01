@@ -3,7 +3,8 @@ name: Daily Case Status & Order AI Monitor
 on:
   schedule:
     # Runs at 08:00 IST (02:30 UTC) and 22:00 IST (16:30 UTC) every day
-    - cron: '30 2,16 * * *'
+    - cron: '30 2 * * *'
+    - cron: '30 16 * * *'
   workflow_dispatch: # Allows manual triggering from GitHub Actions UI
 
 jobs:
@@ -23,22 +24,23 @@ jobs:
 
       - name: Install Python Dependencies
         run: |
-          pip install --quiet requests beautifulsoup4 PyMuPDF urllib3 google-generativeai
+          pip install --quiet requests beautifulsoup4 PyMuPDF urllib3
 
       - name: Run Case Status Monitor, Gemini Order AI & Prune Compliances
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/scan_case_updates.py --limit 30
+          python -u scripts/scan_case_updates.py --limit 120 --workers 10
 
       - name: Commit & Push Case Updates & Pruned Compliances
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add shared/case_updates_data.js shared/compliances_data.js scripts/case_status_snapshots.json scripts/case_updates_progress.json case_updates/orders_pdf/ || true
+          git add -A shared/case_updates_data.js shared/compliances_data.js scripts/case_status_snapshots.json scripts/case_updates_progress.json case_updates/orders_pdf/ || true
           if git diff --staged --quiet; then
             echo "No changes in case updates or compliances to commit."
           else
             git commit -m "Auto-update: Daily case status, orders and compliances [skip ci]"
+            git pull --rebase origin main || true
             git push origin main
           fi

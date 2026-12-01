@@ -32,14 +32,17 @@
       </div>
 
       <div class="nav-actions">
-        <span class="live-sync-indicator" id="liveSyncStatus">
-          <i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Background Sync Active
+        <span class="live-sync-indicator" id="liveSyncStatus" title="Automated GitHub Actions schedule: 08:00 &amp; 22:00 IST">
+          <i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Cloud Sync Active
         </span>
+        <button type="button" class="btn btn-secondary" id="openAiOrderReaderBtn" title="Upload &amp; Analyze any Order PDF using Gemini AI">
+          <i class="fa-solid fa-file-medical"></i> AI Order Reader
+        </button>
         <button type="button" class="btn btn-secondary" id="openApiKeyModalBtn" title="Configure Gemini AI Key">
           <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini AI Setup
         </button>
-        <button type="button" class="btn btn-secondary" id="triggerScanBtn" title="Run status scan now">
-          <i class="fa-solid fa-arrows-rotate"></i> Check Updates Now
+        <button type="button" class="btn btn-secondary" id="triggerScanBtn" title="Fetch latest remote case updates">
+          <i class="fa-solid fa-arrows-rotate"></i> Refresh Updates
         </button>
         <a href="../compliance_portal/index.html" class="btn btn-primary" style="text-decoration:none;" title="Open Compliance Portal">
           <i class="fa-solid fa-clipboard-check"></i> Compliance Portal
@@ -220,13 +223,13 @@
             <div class="form-group">
               <label for="assentCategory">Compliance Category <span class="required">*</span></label>
               <select class="form-control" id="assentCategory" required>
-                <option value="Compliance of High Court Order" selected>Compliance of High Court Order</option>
-                <option value="Call for LCR">Call for Lower Court Records (LCR)</option>
-                <option value="Notice Requisition / Service">Notice Requisition / Service</option>
-                <option value="Reconstructed Paperbooks">Reconstructed Paperbooks</option>
-                <option value="Filing of Affidavit / Rejoinder">Filing of Affidavit / Rejoinder</option>
-                <option value="Listing Compliance">Listing / Hearing Compliance</option>
-                <option value="Other Direction">Other Direction</option>
+                <option value="LCR Call">1. LCR Call</option>
+                <option value="Direct Notice">2. Direct Notice</option>
+                <option value="Appeal/Showcause Notice">3. Appeal/Showcause Notice</option>
+                <option value="Order communication">4. Order communication</option>
+                <option value="Communication with Lower Court">5. Communication with Lower Court</option>
+                <option value="RG/CJ permission">6. RG/CJ permission</option>
+                <option value="Any other directions" selected>7. Any other directions</option>
               </select>
             </div>
           </div>
@@ -249,14 +252,16 @@
             <div class="form-group">
               <label for="assentPriority">Priority Level</label>
               <select class="form-control" id="assentPriority">
-                <option value="High" selected>High (Urgent Court Deadline)</option>
-                <option value="Medium">Medium (Routine Direction)</option>
-                <option value="Low">Low</option>
+                <option value="Top Priority" selected>1. Top Priority</option>
+                <option value="General">2. General</option>
               </select>
             </div>
             <div class="form-group">
-              <label for="assentNature">Nature of Action</label>
-              <input type="text" class="form-control" id="assentNature" placeholder="e.g. List for hearing, requisition paperbooks">
+              <label for="assentNature">Nature of Compliance</label>
+              <select class="form-control" id="assentNature">
+                <option value="Peremptory">1. Peremptory</option>
+                <option value="Non-peremptory" selected>2. Non-peremptory</option>
+              </select>
             </div>
           </div>
 
@@ -344,7 +349,89 @@
       </div>
       <div class="modal-footer" style="justify-content: space-between;">
         <span id="pdfViewerMeta" style="font-size: 0.85rem; color: var(--text-muted);"></span>
-        <button type="button" class="btn btn-secondary" id="dismissPdfModalBtn">Close Viewer</button>
+        <div style="display: flex; gap: 0.65rem;">
+          <button type="button" class="btn btn-primary" id="pdfAnalyzeAiBtn">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> Analyze Order with AI
+          </button>
+          <button type="button" class="btn btn-secondary" id="dismissPdfModalBtn">Close Viewer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── AI ORDER READER MODAL ───────────────────────────────── -->
+  <div class="modal-overlay" id="aiOrderModal">
+    <div class="modal-content" style="max-width: 680px;">
+      <div class="modal-header">
+        <div class="modal-title-with-icon">
+          <div class="modal-icon-badge" style="background: rgba(139, 92, 246, 0.15); color: #a78bfa;">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+          </div>
+          <div>
+            <h2>AI Order Reader &amp; Summarizer</h2>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
+              Upload any Patna High Court Order PDF to extract summary, directions &amp; compliance deadline
+            </p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" id="closeAiOrderModalBtn">&times;</button>
+      </div>
+
+      <div class="modal-body" style="max-height: 75vh; overflow-y: auto;">
+        <div class="form-group">
+          <label for="aiPdfFileInput">Select Court Order PDF <span class="required">*</span></label>
+          <input type="file" id="aiPdfFileInput" accept="application/pdf,.pdf" class="form-control">
+          <div class="field-hint">Uses PDF.js to read the order text and Gemini AI (or High Court legal analyzer if no API key is configured).</div>
+        </div>
+
+        <div class="form-grid" style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 12px;">
+          <div class="form-group">
+            <label for="aiCaseKeyInput">Case Number</label>
+            <input type="text" class="form-control" id="aiCaseKeyInput" placeholder="e.g. FA/227/1966">
+          </div>
+          <div class="form-group">
+            <label for="aiOrderNoInput">Order No.</label>
+            <input type="text" class="form-control" id="aiOrderNoInput" placeholder="e.g. 88">
+          </div>
+          <div class="form-group">
+            <label for="aiOrderDateInput">Order Date</label>
+            <input type="date" class="form-control" id="aiOrderDateInput">
+          </div>
+        </div>
+
+        <div id="aiOrderPreviewBox" style="display:none; margin-top: 16px;">
+          <div class="ai-summary-box" style="margin-top: 0;">
+            <div class="ai-header">
+              <div class="ai-badge" id="aiOrderEngineBadge">
+                <i class="fa-solid fa-wand-magic-sparkles"></i> AI Order Summary
+              </div>
+              <span id="aiOrderCoramBadge" style="font-size:0.78rem; color: var(--text-muted);"></span>
+            </div>
+            <div class="ai-text" id="aiOrderSummaryPreview"></div>
+            <div class="direction-highlight-box" id="aiOrderDirBox" style="display:none;">
+              <div class="direction-title">
+                <span><i class="fa-solid fa-bullhorn"></i> Court Direction Identified:</span>
+                <span class="deadline-pill" id="aiOrderDeadlinePreview" style="display:none;"></span>
+              </div>
+              <div class="direction-content" id="aiOrderDirTextPreview"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button type="button" class="btn btn-secondary" id="runAiOrderAnalyzeBtn">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Analyze PDF
+        </button>
+        <div style="display:flex; gap:0.65rem;">
+          <button type="button" class="btn btn-secondary" id="cancelAiOrderBtn">Close</button>
+          <button type="button" class="btn btn-primary" id="saveAiOrderToFeedBtn" style="display:none;">
+            <i class="fa-solid fa-plus"></i> Add to Case Updates
+          </button>
+          <button type="button" class="btn btn-success" id="registerAiOrderComplianceBtn" style="display:none;">
+            <i class="fa-solid fa-clipboard-check"></i> Register Compliance
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -353,11 +440,21 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <!-- LOAD APPLICATION SCRIPTS -->
+  <script src="../shared/pdf.min.js?v=3"></script>
+  <script>
+    if (typeof pdfjsLib !== 'undefined') {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = '../shared/pdf.worker.min.js';
+    } else if (window['pdfjs-dist/build/pdf']) {
+      window.pdfjsLib = window['pdfjs-dist/build/pdf'];
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = '../shared/pdf.worker.min.js';
+    }
+  </script>
   <script src="../shared/cases_db.js?v=4"></script>
   <script src="../shared/case_urls.js?v=2"></script>
   <script>document.write('<script src="../file_tracking/assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
-  <script src="../shared/case_updates_data.js?v=1"></script>
-  <script src="../shared/db.js?v=4"></script>
-  <script src="script.js?v=1"></script>
+  <script>document.write('<script src="../shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
+  <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
+  <script src="../shared/db.js?v=6"></script>
+  <script src="script.js?v=2"></script>
 </body>
 </html>

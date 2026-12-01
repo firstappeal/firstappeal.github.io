@@ -162,6 +162,17 @@ body {
   background-color: #059669;
 }
 
+.btn-ai {
+  background: rgba(139, 92, 246, 0.16);
+  color: #c4b5fd;
+  border: 1px solid rgba(139, 92, 246, 0.4);
+}
+
+.btn-ai:hover {
+  background: rgba(139, 92, 246, 0.3);
+  color: #fff;
+}
+
 .btn-sm {
   padding: 0.35rem 0.75rem;
   font-size: 0.8rem;

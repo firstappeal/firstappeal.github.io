@@ -12,6 +12,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const filterTabs = document.getElementById('filterTabs');
   const markAllReadBtn = document.getElementById('markAllReadBtn');
   const triggerScanBtn = document.getElementById('triggerScanBtn');
+  const liveSyncStatus = document.getElementById('liveSyncStatus');
 
   // KPI elements
   const kpiTotalUpdates = document.getElementById('kpiTotalUpdates');
@@ -53,6 +54,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const pdfViewerTitle = document.getElementById('pdfViewerTitle');
   const pdfViewerSubtitle = document.getElementById('pdfViewerSubtitle');
   const pdfViewerMeta = document.getElementById('pdfViewerMeta');
+  const pdfAnalyzeAiBtn = document.getElementById('pdfAnalyzeAiBtn');
 
   // Gemini API Key Modal
   const apiKeyModal = document.getElementById('apiKeyModal');
@@ -63,6 +65,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   const apiKeyInput = document.getElementById('apiKeyInput');
   const apiKeyStatusText = document.getElementById('apiKeyStatusText');
 
+  // AI Order Reader Modal Elements
+  const aiOrderModal = document.getElementById('aiOrderModal');
+  const openAiOrderReaderBtn = document.getElementById('openAiOrderReaderBtn');
+  const closeAiOrderModalBtn = document.getElementById('closeAiOrderModalBtn');
+  const cancelAiOrderBtn = document.getElementById('cancelAiOrderBtn');
+  const aiPdfFileInput = document.getElementById('aiPdfFileInput');
+  const aiCaseKeyInput = document.getElementById('aiCaseKeyInput');
+  const aiOrderNoInput = document.getElementById('aiOrderNoInput');
+  const aiOrderDateInput = document.getElementById('aiOrderDateInput');
+  const aiOrderPreviewBox = document.getElementById('aiOrderPreviewBox');
+  const aiOrderEngineBadge = document.getElementById('aiOrderEngineBadge');
+  const aiOrderCoramBadge = document.getElementById('aiOrderCoramBadge');
+  const aiOrderSummaryPreview = document.getElementById('aiOrderSummaryPreview');
+  const aiOrderDirBox = document.getElementById('aiOrderDirBox');
+  const aiOrderDeadlinePreview = document.getElementById('aiOrderDeadlinePreview');
+  const aiOrderDirTextPreview = document.getElementById('aiOrderDirTextPreview');
+  const runAiOrderAnalyzeBtn = document.getElementById('runAiOrderAnalyzeBtn');
+  const saveAiOrderToFeedBtn = document.getElementById('saveAiOrderToFeedBtn');
+  const registerAiOrderComplianceBtn = document.getElementById('registerAiOrderComplianceBtn');
+
   // Set Year
   document.getElementById('year').textContent = new Date().getFullYear();
 
@@ -71,15 +93,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   let existingCompliances = [];
   let currentFilter = 'all';
   let currentSearch = '';
+  let activePdfUpdate = null;
+  let lastAiUploadedUpdate = null;
 
   // Merge custom assistants into ASSISTANTS_DB
   try {
-    const stored = localStorage.getItem("patna_custom_assistants_v1");
+    const stored = localStorage.getItem('patna_custom_assistants_v1');
     if (stored) {
       const customAssistants = JSON.parse(stored);
-      if (typeof ASSISTANTS_DB !== "undefined") {
+      if (typeof ASSISTANTS_DB !== 'undefined') {
         for (const [caseNo, name] of Object.entries(customAssistants)) {
-          if (name === null || name === "") {
+          if (name === null || name === '') {
             delete ASSISTANTS_DB[caseNo];
           } else {
             ASSISTANTS_DB[caseNo] = name;
@@ -88,7 +112,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
   } catch (e) {
-    console.error("Error loading custom assistants", e);
+    console.error('Error loading custom assistants', e);
   }
 
   // Populate Assistant Dropdown
@@ -118,19 +142,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     assistantFilter.addEventListener('change', () => {
-      renderUpdatesList();
+      renderFeed();
     });
   }
 
   // ── Helpers ────────────────────────────────────────────────
+  function esc(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function showToast(msg, type = 'success') {
     const container = document.getElementById('toastContainer');
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
     const icon = type === 'success' ? 'fa-circle-check' : (type === 'warning' ? 'fa-triangle-exclamation' : 'fa-circle-info');
-    toast.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${msg}</span>`;
+    toast.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${esc(msg)}</span>`;
     container.appendChild(toast);
-    requestAnimationFrame(() => toast.style.opacity = '1');
+    requestAnimationFrame(() => { toast.style.opacity = '1'; });
     setTimeout(() => {
       toast.style.opacity = '0';
       setTimeout(() => toast.remove(), 300);
@@ -139,7 +172,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function normalizeCaseKey(caseNo, caseYear) {
     if (!caseNo) return '';
-    let c = String(caseNo).replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+    let c = String(caseNo).replace(/^(FA|MA|SA|CA)[\/-]?/i, '').trim();
     if (c.includes('/')) {
       const parts = c.split('/');
       return parts.length === 3 ? `${parts[1]}/${parts[2]}` : c;
@@ -150,7 +183,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   function resolveAssistant(caseNo, caseYear) {
     if (!caseNo) return '';
     const key = normalizeCaseKey(caseNo, caseYear);
-    const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+    const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA)[\/-]?/i, '').trim();
 
     try {
       const customStored = localStorage.getItem('patna_custom_assistants_v1');
@@ -164,8 +197,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (ASSISTANTS_DB[cleanNo]) return ASSISTANTS_DB[cleanNo];
         if (ASSISTANTS_DB[`FA/${key}`]) return ASSISTANTS_DB[`FA/${key}`];
       }
-    } catch(e) {}
+    } catch (e) {}
     return '';
+  }
+
+  function resolveParties(caseKey) {
+    if (typeof CASES_DB === 'undefined' || !caseKey) return { appellant: '', respondent: '' };
+    const clean = caseKey.toUpperCase();
+    if (CASES_DB[clean]) return CASES_DB[clean];
+    const shortKey = normalizeCaseKey(clean);
+    if (CASES_DB[shortKey]) return CASES_DB[shortKey];
+    if (CASES_DB[`FA/${shortKey}`]) return CASES_DB[`FA/${shortKey}`];
+    return { appellant: '', respondent: '' };
   }
 
   function formatRelativeDate(isoStr) {
@@ -199,17 +242,318 @@ document.addEventListener('DOMContentLoaded', async () => {
     return dateStr;
   }
 
+  function parseDateDmyToIso(raw) {
+    if (!raw) return '';
+    const cleaned = String(raw).trim();
+    const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    let m = cleaned.match(/^(\d{1,2})[-/\s]([A-Za-z]+)[-/\s](\d{4})$/);
+    if (m && months[m[2].slice(0, 3).toLowerCase()]) {
+      const mon = String(months[m[2].slice(0, 3).toLowerCase()]).padStart(2, '0');
+      return `${m[3]}-${mon}-${String(m[1]).padStart(2, '0')}`;
+    }
+    m = cleaned.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{2,4})$/);
+    if (m) {
+      let yr = parseInt(m[3], 10);
+      if (yr < 100) yr += 2000;
+      const mon = parseInt(m[2], 10);
+      const day = parseInt(m[1], 10);
+      if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+        return `${String(yr).padStart(4, '0')}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return cleaned;
+    return '';
+  }
+
+  // ── Browser PDF.js & Gemini AI Order Analyzer ──────────────
+  async function extractPdfTextFromArrayBuffer(arrayBuffer) {
+    const lib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
+    if (!lib) throw new Error('PDF.js library failed to load.');
+    if (!lib.GlobalWorkerOptions.workerSrc) {
+      lib.GlobalWorkerOptions.workerSrc = '../shared/pdf.worker.min.js';
+    }
+    const pdf = await lib.getDocument({ data: arrayBuffer }).promise;
+    const pages = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      const lines = [];
+      let lastY = null;
+      let currentLine = [];
+      content.items.forEach(item => {
+        const y = item.transform ? Math.round(item.transform[5]) : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+          lines.push(currentLine.join(' ').trim());
+          currentLine = [];
+        }
+        if (item.str) currentLine.push(item.str);
+        if (y !== null) lastY = y;
+      });
+      if (currentLine.length) lines.push(currentLine.join(' ').trim());
+      pages.push(lines.join('\n'));
+    }
+    return pages.join('\n').trim();
+  }
+
+  function extractOrderMetadataFromText(text) {
+    let caseKey = '';
+    const mCase = text.match(/(?:FIRST\s+APPEAL|MISC\.?\s+APPEAL|SECOND\s+APPEAL|FA|MA|SA)\s*(?:No\.?)?\s*(\d+)\s*(?:of|\/)\s*(\d{4})/i);
+    if (mCase) {
+      const prefix = /MISC/i.test(mCase[0]) ? 'MA' : (/SECOND/i.test(mCase[0]) ? 'SA' : 'FA');
+      caseKey = `${prefix}/${mCase[1]}/${mCase[2]}`;
+    }
+
+    let coram = '';
+    const mCoram = text.match(/CORAM\s*:\s*([^\n]+)/i) || text.match(/(HONOURABLE\s+(?:MR\.|MRS\.|MS\.|DR\.)?\s*JUSTICE[^\n]+)/i);
+    if (mCoram) coram = mCoram[1].replace(/\s+/g, ' ').trim();
+
+    let orderNo = '';
+    let orderDate = '';
+    const mOrdHdr = text.match(/ORAL\s+ORDER[\s\n]+(\d+)[\s\n]+(\d{1,2}[-./]\d{1,2}[-./]\d{4})/i)
+      || text.match(/\((\d+)\)\s*dt\.?\s*(\d{1,2}[-./]\d{1,2}[-./]\d{4})/i);
+    if (mOrdHdr) {
+      orderNo = mOrdHdr[1];
+      orderDate = parseDateDmyToIso(mOrdHdr[2]);
+    } else {
+      const mDt = text.match(/\b(\d{1,2}[-./]\d{1,2}[-./]\d{4})\b/);
+      if (mDt) orderDate = parseDateDmyToIso(mDt[1]);
+    }
+
+    return { caseKey, coram, orderNo, orderDate };
+  }
+
+  function prepareOrderBody(text) {
+    if (!text) return '';
+    const m = text.match(/(?:CORAM\s*:|ORAL\s+ORDER|JUDGMENT(?:\s+AND\s+ORDER)?|C\.A\.V\.\s+JUDGMENT)/i);
+    if (m && typeof m.index === 'number') {
+      const head = text.slice(0, m.index).split('\n').slice(0, 4).join('\n');
+      return `${head}\n${text.slice(m.index)}`.trim();
+    }
+    return text.trim();
+  }
+
+  function parsePatnaOrderHeuristic(text, orderDateStr) {
+    const meta = extractOrderMetadataFromText(text);
+    const body = prepareOrderBody(text);
+    if (!body || body.length < 15) {
+      return {
+        gemini_summary: 'No selectable text detected in this PDF (it may be a scanned image). Please view the PDF directly.',
+        has_directions: false,
+        directions: '',
+        deadline_date: '',
+        coram: meta.coram,
+        engine: 'PDF Reader'
+      };
+    }
+
+    let hasDirections = false;
+    let deadlineDate = '';
+    const dirParts = [];
+
+    const mList = body.match(/(?:list|put\s*up|place|adjourn(?:ed)?|post(?:ed)?|re-?list|next\s+date)\s+(?:this\s+(?:case|appeal|matter)|the\s+matter|it|under\s+the\s+heading[^0-9]{0,40})?\s*(?:on|to|for\s+hearing\s+on|again\s+on)?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})/i);
+    if (mList) {
+      const parsed = parseDateDmyToIso(mList[1]);
+      if (parsed) {
+        hasDirections = true;
+        deadlineDate = parsed;
+        dirParts.push(`List / take up the case on ${mList[1]}.`);
+      }
+    }
+
+    const mDur = body.match(/(?:within|after|period\s+of|returnable\s+(?:within|in)|time\s+of)\s+([a-zA-Z0-9]+)\s+(weeks?|days?|months?)/i);
+    if (mDur) {
+      const numMap = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+      const rawN = mDur[1].toLowerCase();
+      const unit = mDur[2].toLowerCase();
+      const nVal = /^\d+$/.test(rawN) ? parseInt(rawN, 10) : numMap[rawN];
+      const baseStr = orderDateStr || meta.orderDate;
+      if (nVal && baseStr) {
+        const base = new Date(`${baseStr}T00:00:00`);
+        if (!isNaN(base.getTime())) {
+          const days = unit.startsWith('week') ? nVal * 7 : (unit.startsWith('month') ? nVal * 30 : nVal);
+          const comp = new Date(base.getTime() + days * 86400000);
+          const iso = comp.toISOString().split('T')[0];
+          if (!deadlineDate) deadlineDate = iso;
+          hasDirections = true;
+          dirParts.push(`Compliance directed within ${rawN} ${unit} (by ${formatDisplayDate(iso)}).`);
+        }
+      }
+    }
+
+    const checks = [
+      [/\breconstruct(?:ed)?\s+paperbook/i, 'Heard on reconstructed paperbooks', false],
+      [/\bcall\s+for\s+(?:the\s+)?(?:lower\s+court\s+records?|l\.?c\.?r\.?)\b/i, 'Call for Lower Court Records (LCR)', true],
+      [/\bissue\s+(?:appeal\s+|show[- ]?cause\s+)?notice/i, 'Issue notice to respondent(s)', true],
+      [/\b(?:talbana|requisites|registered\s+cover)\b/i, 'File requisites / talbana / registered cover', true],
+      [/\bfile\s+(?:counter\s+affidavit|supplementary\s+affidavit|rejoinder|written\s+statement|reply)\b/i, 'File affidavit / reply', true],
+      [/\b(?:deficit\s+court\s+fee|remove\s+(?:the\s+)?defects?|stamp\s+report)\b/i, 'Remove defects / comply with stamp report', true],
+      [/\bsubstitut(?:e|ion)\b/i, 'Substitution / legal heirs steps directed', true],
+      [/\b(?:interim\s+order|stay(?:ed)?|status\s+quo)\b/i, 'Interim stay / status quo order passed', true]
+    ];
+
+    const actions = [];
+    checks.forEach(([re, label, reqAction]) => {
+      if (re.test(body)) {
+        actions.push(label);
+        if (reqAction) {
+          hasDirections = true;
+          dirParts.push(`${label}.`);
+        }
+      }
+    });
+
+    const mOp = body.match(/(?:ORAL\s+ORDER|JUDGMENT(?:\s+AND\s+ORDER)?|C\.A\.V\.\s+JUDGMENT|\b\d{1,2}[-./]\d{1,2}[-./]\d{4}\b)\s*\n([\s\S]+)/i);
+    const opSrc = mOp ? mOp[1] : body;
+    const opLines = opSrc.split('\n')
+      .map(l => l.replace(/\s+/g, ' ').trim())
+      .filter(l => l.length >= 8 &&
+        !/^[=\-_./\s]+$/.test(l) &&
+        !/^(CORAM|ORAL\s+ORDER|JUDGMENT|IN\s+THE\s+HIGH\s+COURT|Patna\s+High\s+Court|\(.*,\s*J\.?\)|[A-Za-z]+\/-|\d{1,2}[-./]\d{1,2}[-./]\d{4}|\d+\/\d+|\d+|U)$/i.test(l) &&
+        !/\b(FIRST\s+APPEAL|CNR\s+No\.|For\s+the\s+(Appellant|Respondent))\b/i.test(l)
+      );
+
+    let summary = 'Court order passed and recorded on proceedings.';
+    const opText = opLines.join(' ');
+    if (opText) {
+      const sentences = opText.split(/(?<=[a-zA-Z)]{2}[.!?])\s+/);
+      summary = sentences.slice(0, 3).join(' ').slice(0, 420).trim();
+    } else if (actions.length) {
+      summary = `${actions.join('; ')}.`;
+    }
+
+    return {
+      gemini_summary: summary,
+      has_directions: hasDirections,
+      directions: Array.from(new Set(dirParts)).join(' ').trim(),
+      deadline_date: deadlineDate,
+      coram: meta.coram,
+      engine: 'Legal Rule Analyzer'
+    };
+  }
+
+  async function analyzeOrderTextInBrowser(text, orderDateStr) {
+    const apiKey = (localStorage.getItem('gemini_api_key') || '').trim();
+    const meta = extractOrderMetadataFromText(text);
+    if (!text || text.trim().length < 15) {
+      return parsePatnaOrderHeuristic(text || '', orderDateStr);
+    }
+
+    if (!apiKey) {
+      return parsePatnaOrderHeuristic(text, orderDateStr);
+    }
+
+    const focusedText = prepareOrderBody(text).slice(0, 14000);
+    const prompt = `You are a specialized legal clerk analyzing a court order from the High Court of Judicature at Patna.
+Order Date: ${orderDateStr || meta.orderDate || 'Unknown'}
+
+Here is the text of the court order:
+"""
+${focusedText}
+"""
+
+Return ONLY a valid JSON object with:
+1. "summary": Clear, professional 2-3 sentence summary of what the court ordered or recorded.
+2. "has_directions": Boolean true if the court gave any directions, compliance instructions, scheduled next hearing, called for LCR/records, directed notice/talbana/filing/defect removal, or set conditions; false if disposed with no pending steps.
+3. "directions": Exact directions issued by the Court (empty string if none).
+4. "deadline_date": Deadline date in YYYY-MM-DD format if a specific date or duration (e.g. "within 4 weeks" calculated from Order Date) is stated; otherwise null.
+
+Output JSON ONLY:`;
+
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    for (const model of models) {
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: 'application/json'
+            }
+          })
+        });
+        if (!resp.ok) {
+          console.warn(`Gemini ${model} HTTP ${resp.status}`);
+          continue;
+        }
+        const data = await resp.json();
+        const rawText = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+        const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+        const parsed = JSON.parse(cleaned);
+        return {
+          gemini_summary: parsed.summary || 'Court order summarized by Gemini AI.',
+          has_directions: Boolean(parsed.has_directions),
+          directions: parsed.directions || '',
+          deadline_date: parsed.deadline_date || '',
+          coram: meta.coram,
+          engine: `Gemini AI (${model})`
+        };
+      } catch (e) {
+        console.warn(`Gemini ${model} error:`, e);
+      }
+    }
+
+    showToast('Gemini API call failed — used built-in High Court legal parser.', 'warning');
+    return parsePatnaOrderHeuristic(text, orderDateStr);
+  }
+
+  function persistLocalUpdates() {
+    try {
+      localStorage.setItem('phc_case_updates_records', JSON.stringify(allUpdates));
+    } catch (e) {}
+  }
+
+  async function reanalyzeExistingOrder(upd, triggerBtn) {
+    if (!upd || !upd.pdf_filename) {
+      showToast('No downloaded PDF attached to this update. Use "AI Order Reader" to upload one.', 'warning');
+      return;
+    }
+    const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Analyzing PDF…';
+    }
+
+    try {
+      const resp = await fetch(`orders_pdf/${upd.pdf_filename}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`Could not fetch PDF (${resp.status})`);
+      const buf = await resp.arrayBuffer();
+      const text = await extractPdfTextFromArrayBuffer(buf);
+      const analysis = await analyzeOrderTextInBrowser(text, upd.order_date);
+
+      upd.gemini_summary = analysis.gemini_summary;
+      upd.has_directions = analysis.has_directions;
+      upd.directions = analysis.directions;
+      upd.deadline_date = analysis.deadline_date;
+      if (analysis.coram) upd.coram = analysis.coram;
+      upd.ai_engine = analysis.engine;
+      upd.ai_analyzed_locally = true;
+
+      persistLocalUpdates();
+      updateKPIs();
+      renderFeed();
+      showToast(`Order analyzed via ${analysis.engine}!`, 'success');
+    } catch (err) {
+      console.error('AI order re-analysis failed:', err);
+      showToast(`AI Order analysis error: ${err.message}`, 'warning');
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.innerHTML = origHtml;
+      }
+    }
+  }
+
   // ── Load Data ──────────────────────────────────────────────
   async function loadData() {
     try {
-      // 1. Load updates from PortalDB
       if (window.PortalDB && typeof window.PortalDB.getCaseUpdates === 'function') {
         allUpdates = await window.PortalDB.getCaseUpdates();
       } else if (typeof CASE_UPDATES_DATA !== 'undefined') {
         allUpdates = [...CASE_UPDATES_DATA];
       }
 
-      // 2. Load compliances to mark which orders are already registered
       if (window.PortalDB && typeof window.PortalDB.getCompliances === 'function') {
         existingCompliances = await window.PortalDB.getCompliances();
       }
@@ -220,25 +564,52 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
-    // Cross-reference existing compliances with order updates
-    if (existingCompliances.length > 0) {
-      allUpdates.forEach(upd => {
-        if (upd.update_type === 'order' || upd.update_type === 'judgment') {
-          const matchedComp = existingCompliances.find(c =>
-            String(c.case_no) === String(upd.case_no) &&
-            String(c.case_year) === String(upd.case_year) &&
-            (c.order_date === upd.order_date || (c.directions && upd.directions && c.directions.includes(upd.directions.substring(0, 20))))
-          );
-          if (matchedComp) {
-            upd.status = 'registered_in_compliance';
-            upd.compliance_id = matchedComp.id;
-          }
+    // Backfill Dealing Assistant & Cross-reference existing compliances
+    allUpdates.forEach(upd => {
+      if (!upd.dealing_assistant) {
+        upd.dealing_assistant = resolveAssistant(upd.case_no, upd.case_year);
+      }
+      if ((upd.update_type === 'order' || upd.update_type === 'judgment') && existingCompliances.length > 0) {
+        const matchedComp = existingCompliances.find(c =>
+          String(c.case_no) === String(upd.case_no) &&
+          String(c.case_year) === String(upd.case_year) &&
+          (c.order_date === upd.order_date || (c.directions && upd.directions && c.directions.includes(upd.directions.substring(0, 20))))
+        );
+        if (matchedComp) {
+          upd.status = 'registered_in_compliance';
+          upd.compliance_id = matchedComp.id;
         }
-      });
-    }
+      }
+    });
 
     updateKPIs();
+    applyUrlFilters();
     renderFeed();
+  }
+
+  function applyUrlFilters() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlFilter = params.get('filter');
+      const urlAssistant = params.get('assistant');
+      const urlSearch = params.get('search');
+
+      const validFilters = ['all', 'orders', 'needs_compliance', 'documents', 'ao_filings', 'registered'];
+      if (urlFilter && validFilters.includes(urlFilter)) {
+        currentFilter = urlFilter;
+        filterTabs.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.filter === urlFilter);
+        });
+      }
+      if (urlAssistant && assistantFilter) {
+        assistantFilter.value = urlAssistant;
+      }
+      if (urlSearch && searchInput) {
+        searchInput.value = urlSearch;
+        currentSearch = urlSearch.trim();
+        clearSearchBtn.style.display = currentSearch ? 'block' : 'none';
+      }
+    } catch (e) {}
   }
 
   // ── Calculate KPIs ─────────────────────────────────────────
@@ -264,9 +635,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   function renderFeed() {
     updatesList.innerHTML = '';
 
-    // Apply Filter & Search
+    const daFilter = (assistantFilter?.value || '').trim();
+
     const filtered = allUpdates.filter(u => {
-      // Tab filter
       if (currentFilter === 'orders' && u.update_type !== 'order' && u.update_type !== 'judgment') return false;
       if (currentFilter === 'needs_compliance') {
         const needsAction = (u.update_type === 'order' || u.update_type === 'judgment') && u.has_directions && u.status !== 'registered_in_compliance';
@@ -276,12 +647,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (currentFilter === 'ao_filings' && u.update_type !== 'ao_filing') return false;
       if (currentFilter === 'registered' && u.status !== 'registered_in_compliance') return false;
 
-      // Assistant filter
-      const daFilter = (assistantFilter?.value || '').trim();
       const da = (u.dealing_assistant || resolveAssistant(u.case_no, u.case_year) || '').trim();
       if (daFilter && da !== daFilter) return false;
 
-      // Text search
       if (currentSearch) {
         const q = currentSearch.toLowerCase();
         const strToSearch = [
@@ -316,8 +684,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     emptyState.style.display = 'none';
 
     filtered.forEach(upd => {
-      const card = createUpdateCard(upd);
-      updatesList.appendChild(card);
+      updatesList.appendChild(createUpdateCard(upd));
     });
   }
 
@@ -338,14 +705,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     card.className = cardClass;
     card.id = `card_${upd.id}`;
 
-    // Tag text & class
     let tagText = 'UPDATE';
     let tagClass = 'update-type-tag';
     if (isOrder) { tagText = upd.update_type === 'order' ? 'Court Order' : 'Judgment'; tagClass += ' tag-order'; }
     else if (isDoc) { tagText = 'Document'; tagClass += ' tag-doc'; }
     else if (isAo) { tagText = 'AO Filing'; tagClass += ' tag-ao'; }
 
-    // Status badge
     let statusBadgeHtml = '';
     if (isRegistered) {
       statusBadgeHtml = `<span class="status-badge status-registered"><i class="fa-solid fa-circle-check"></i> Registered in Compliance</span>`;
@@ -355,38 +720,38 @@ document.addEventListener('DOMContentLoaded', async () => {
       statusBadgeHtml = `<span class="status-badge status-new">New</span>`;
     }
 
-    // Details Grid Items
     let detailsGridHtml = '';
     if (isOrder) {
+      const ordDate = upd.order_date || upd.judgment_date;
+      const ordNo = upd.order_number || upd.judgment_number;
       detailsGridHtml = `
         <div class="details-grid">
-          <div><div class="detail-item-label">Order Number</div><div class="detail-item-val">${upd.order_number || '—'}</div></div>
-          <div><div class="detail-item-label">Order Date</div><div class="detail-item-val">${formatDisplayDate(upd.order_date)}</div></div>
-          <div><div class="detail-item-label">Bench / Coram</div><div class="detail-item-val">${upd.coram || 'Patna High Court'}</div></div>
-          <div><div class="detail-item-label">Compliance Deadline</div><div class="detail-item-val" style="color:#fbbf24;">${upd.deadline_date ? formatDisplayDate(upd.deadline_date) : 'None Specified'}</div></div>
+          <div><div class="detail-item-label">${upd.update_type === 'judgment' ? 'Judgment Number' : 'Order Number'}</div><div class="detail-item-val">${esc(ordNo || '—')}</div></div>
+          <div><div class="detail-item-label">Order / Judgment Date</div><div class="detail-item-val">${esc(formatDisplayDate(ordDate))}</div></div>
+          <div><div class="detail-item-label">Bench / Coram</div><div class="detail-item-val">${esc(upd.coram || 'Patna High Court')}</div></div>
+          <div><div class="detail-item-label">Compliance Deadline</div><div class="detail-item-val" style="color:#fbbf24;">${upd.deadline_date ? esc(formatDisplayDate(upd.deadline_date)) : 'None Specified'}</div></div>
         </div>
       `;
     } else if (isDoc) {
       detailsGridHtml = `
         <div class="details-grid">
-          <div><div class="detail-item-label">Document Type</div><div class="detail-item-val">${upd.doc_type || '—'}</div></div>
-          <div><div class="detail-item-label">Letter No. &amp; Date</div><div class="detail-item-val">${upd.letter_no || '—'} (${formatDisplayDate(upd.letter_date)})</div></div>
-          <div><div class="detail-item-label">Received From</div><div class="detail-item-val">${upd.received_from || '—'}</div></div>
-          <div><div class="detail-item-label">Receiving Date</div><div class="detail-item-val">${formatDisplayDate(upd.receiving_date)}</div></div>
+          <div><div class="detail-item-label">Document Type</div><div class="detail-item-val">${esc(upd.doc_type || '—')}</div></div>
+          <div><div class="detail-item-label">Letter No. &amp; Date</div><div class="detail-item-val">${esc(upd.letter_no || '—')} (${esc(formatDisplayDate(upd.letter_date))})</div></div>
+          <div><div class="detail-item-label">Received From</div><div class="detail-item-val">${esc(upd.received_from || '—')}</div></div>
+          <div><div class="detail-item-label">Receiving Date</div><div class="detail-item-val">${esc(formatDisplayDate(upd.receiving_date))}</div></div>
         </div>
       `;
     } else if (isAo) {
       detailsGridHtml = `
         <div class="details-grid">
-          <div><div class="detail-item-label">AO Number</div><div class="detail-item-val">${upd.ao_number || '—'}</div></div>
-          <div><div class="detail-item-label">Filing Date</div><div class="detail-item-val">${formatDisplayDate(upd.ao_filing_date)}</div></div>
-          <div><div class="detail-item-label">Filed By</div><div class="detail-item-val">${upd.filed_by || '—'}</div></div>
-          <div><div class="detail-item-label">Name of Advocate</div><div class="detail-item-val">${upd.advocate_name || '—'}</div></div>
+          <div><div class="detail-item-label">AO Number</div><div class="detail-item-val">${esc(upd.ao_number || '—')}</div></div>
+          <div><div class="detail-item-label">Filing Date</div><div class="detail-item-val">${esc(formatDisplayDate(upd.ao_filing_date))}</div></div>
+          <div><div class="detail-item-label">Filed By</div><div class="detail-item-val">${esc(upd.filed_by || '—')}</div></div>
+          <div><div class="detail-item-label">Name of Advocate</div><div class="detail-item-val">${esc(upd.advocate_name || '—')}</div></div>
         </div>
       `;
     }
 
-    // Gemini AI Summary Box (for Orders)
     let aiSummaryHtml = '';
     if (isOrder && upd.gemini_summary) {
       let directionHighlightHtml = '';
@@ -395,10 +760,10 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div class="direction-highlight-box">
             <div class="direction-title">
               <span><i class="fa-solid fa-bullhorn"></i> Court Direction Identified:</span>
-              ${upd.deadline_date ? `<span class="deadline-pill"><i class="fa-solid fa-calendar-check"></i> Deadline: ${formatDisplayDate(upd.deadline_date)}</span>` : ''}
+              ${upd.deadline_date ? `<span class="deadline-pill"><i class="fa-solid fa-calendar-check"></i> Deadline: ${esc(formatDisplayDate(upd.deadline_date))}</span>` : ''}
             </div>
             <div class="direction-content">
-              "${upd.directions}"
+              "${esc(upd.directions)}"
             </div>
           </div>
         `;
@@ -408,23 +773,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div class="ai-summary-box">
           <div class="ai-header">
             <div class="ai-badge">
-              <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini AI Order Summary
+              <i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(upd.ai_engine || 'Gemini AI Order Summary')}
             </div>
           </div>
           <div class="ai-text">
-            ${upd.gemini_summary}
+            ${esc(upd.gemini_summary)}
           </div>
           ${directionHighlightHtml}
         </div>
       `;
     }
 
-    // Action Buttons
     let actionsLeftHtml = '';
     if (isOrder) {
       if (!isRegistered) {
         actionsLeftHtml += `
-          <button type="button" class="btn btn-sm btn-success register-compliance-btn" data-id="${upd.id}">
+          <button type="button" class="btn btn-sm btn-success register-compliance-btn" data-id="${esc(upd.id)}">
             <i class="fa-solid fa-clipboard-check"></i> Register in Compliance Module
           </button>
         `;
@@ -438,25 +802,30 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (upd.pdf_filename) {
         actionsLeftHtml += `
-          <button type="button" class="btn btn-sm btn-secondary view-pdf-btn" data-pdf="${upd.pdf_filename}" data-title="${upd.title}">
+          <button type="button" class="btn btn-sm btn-secondary view-pdf-btn" data-pdf="${esc(upd.pdf_filename)}" data-title="${esc(upd.title)}">
             <i class="fa-solid fa-file-pdf" style="color:#ef4444;"></i> View Order PDF
+          </button>
+          <button type="button" class="btn btn-sm btn-ai reanalyze-ai-btn" title="Re-analyze this Order PDF using Gemini AI">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> AI Analyze
           </button>
         `;
       }
     }
 
-    // Direct case status URL link
-    const caseStatusUrl = upd.order_url || (typeof CASE_STATUS_URLS !== 'undefined' && CASE_STATUS_URLS[upd.case_key]) || '#';
+    const fallbackUrl = typeof getCaseStatusUrl === 'function'
+      ? getCaseStatusUrl(upd.case_type || 'FA', upd.case_no, upd.case_year)
+      : '#';
+    const caseStatusUrl = upd.order_url || (typeof CASE_STATUS_URLS !== 'undefined' && CASE_STATUS_URLS[upd.case_key]) || fallbackUrl || '#';
     const actionsRightHtml = `
-      <a href="${caseStatusUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open Official High Court Status Page">
+      <a href="${esc(caseStatusUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open Official High Court Status Page">
         <i class="fa-solid fa-arrow-up-right-from-square"></i> Case Status Page
       </a>
     `;
 
     const daName = upd.dealing_assistant || resolveAssistant(upd.case_no, upd.case_year);
     const assistantBadgeHtml = daName ? `
-      <span class="assistant-pill" title="Dealing Assistant: ${daName}">
-        <i class="fa-solid fa-user-tie"></i> ${daName}
+      <span class="assistant-pill" title="Dealing Assistant: ${esc(daName)}">
+        <i class="fa-solid fa-user-tie"></i> ${esc(daName)}
       </span>
     ` : `
       <span class="assistant-pill unassigned" title="Dealing Assistant Not Assigned">
@@ -467,20 +836,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     card.innerHTML = `
       <div class="card-top-bar">
         <div class="case-badge-wrap">
-          <span class="case-badge">${upd.case_key || (upd.case_code + '/' + upd.case_no + '/' + upd.case_year)}</span>
+          <span class="case-badge">${esc(upd.case_key || `${upd.case_code}/${upd.case_no}/${upd.case_year}`)}</span>
           ${assistantBadgeHtml}
           <span class="${tagClass}">${tagText}</span>
         </div>
         <div class="time-and-status">
-          <span><i class="fa-regular fa-clock"></i> ${formatRelativeDate(upd.detected_at)}</span>
+          <span><i class="fa-regular fa-clock"></i> ${esc(formatRelativeDate(upd.detected_at))}</span>
           ${statusBadgeHtml}
         </div>
       </div>
 
       <div class="card-content">
-        <div class="card-title">${upd.title}</div>
+        <div class="card-title">${esc(upd.title)}</div>
         <div class="parties-text">
-          <strong>${upd.appellant || 'Appellant'}</strong> vs. <strong>${upd.respondent || 'Respondent'}</strong>
+          <strong>${esc(upd.appellant || 'Appellant')}</strong> vs. <strong>${esc(upd.respondent || 'Respondent')}</strong>
         </div>
         ${detailsGridHtml}
         ${aiSummaryHtml}
@@ -496,7 +865,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       </div>
     `;
 
-    // Attach button events
     const regBtn = card.querySelector('.register-compliance-btn');
     if (regBtn) {
       regBtn.addEventListener('click', () => openAssentModal(upd));
@@ -507,6 +875,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       pdfBtn.addEventListener('click', () => openPdfViewer(pdfBtn.dataset.pdf, pdfBtn.dataset.title, upd));
     }
 
+    const aiBtn = card.querySelector('.reanalyze-ai-btn');
+    if (aiBtn) {
+      aiBtn.addEventListener('click', () => reanalyzeExistingOrder(upd, aiBtn));
+    }
+
     return card;
   }
 
@@ -515,38 +888,43 @@ document.addEventListener('DOMContentLoaded', async () => {
     assentUpdateId.value = upd.id;
     assentCaseType.value = upd.case_type || 'First Appeal';
     assentCaseBadge.textContent = upd.case_key || `${upd.case_code}/${upd.case_no}/${upd.case_year}`;
-    assentOrderPill.textContent = upd.order_number ? `Order No. ${upd.order_number} dt. ${formatDisplayDate(upd.order_date)}` : `Update dt. ${formatDisplayDate(upd.order_date)}`;
+    const ordNo = upd.order_number || upd.judgment_number;
+    const ordDate = upd.order_date || upd.judgment_date;
+    assentOrderPill.textContent = ordNo ? `Order No. ${ordNo} dt. ${formatDisplayDate(ordDate)}` : `Update dt. ${formatDisplayDate(ordDate)}`;
     assentPartiesLine.textContent = `${upd.appellant || 'Appellant'} vs. ${upd.respondent || 'Respondent'}`;
 
     assentCaseNo.value = upd.case_no || '';
     assentCaseYear.value = upd.case_year || '';
 
-    // Auto-resolve Dealing Assistant
     const resolvedAssistant = upd.dealing_assistant || resolveAssistant(upd.case_no, upd.case_year);
     assentAssistant.value = resolvedAssistant || 'General Dealing Section';
     if (assentAssistantBadge) {
-      assentAssistantBadge.innerHTML = `<i class="fa-solid fa-user-tie"></i> ${resolvedAssistant || 'Unassigned'}`;
+      assentAssistantBadge.innerHTML = `<i class="fa-solid fa-user-tie"></i> ${esc(resolvedAssistant || 'Unassigned')}`;
     }
-    assentAssistantHint.textContent = resolvedAssistant ? `Auto-resolved dealing assistant for Case No. ${upd.case_no}/${upd.case_year}` : 'Not assigned in register. Please specify.';
+    assentAssistantHint.textContent = resolvedAssistant
+      ? `Auto-resolved dealing assistant for Case No. ${upd.case_no}/${upd.case_year}`
+      : 'Not assigned in register. Please specify.';
 
-    // Dates & Directions
-    assentOrderDate.value = upd.order_date || new Date().toISOString().split('T')[0];
+    assentOrderDate.value = ordDate || new Date().toISOString().split('T')[0];
     assentDeadline.value = upd.deadline_date || '';
     assentDirections.value = upd.directions || upd.gemini_summary || upd.details || '';
-    assentNature.value = upd.has_directions ? 'Comply with Court Directions' : 'General Compliance';
 
-    // Auto-select category based on directions text
-    const dirText = (upd.directions || '').toLowerCase();
-    if (dirText.includes('lcr') || dirText.includes('lower court')) {
-      assentCategory.value = 'Call for LCR';
-    } else if (dirText.includes('notice')) {
-      assentCategory.value = 'Notice Requisition / Service';
-    } else if (dirText.includes('paperbook')) {
-      assentCategory.value = 'Reconstructed Paperbooks';
-    } else if (dirText.includes('list') || dirText.includes('hearing')) {
-      assentCategory.value = 'Listing Compliance';
+    const dirText = (`${upd.directions || ''} ${upd.gemini_summary || ''}`).toLowerCase();
+    assentPriority.value = upd.has_directions ? 'Top Priority' : 'General';
+    assentNature.value = dirText.includes('peremptory') ? 'Peremptory' : 'Non-peremptory';
+
+    if (dirText.includes('lcr') || dirText.includes('lower court record')) {
+      assentCategory.value = 'LCR Call';
+    } else if (dirText.includes('direct notice')) {
+      assentCategory.value = 'Direct Notice';
+    } else if (dirText.includes('notice') || dirText.includes('show cause') || dirText.includes('talbana')) {
+      assentCategory.value = 'Appeal/Showcause Notice';
+    } else if (dirText.includes('communicate') || dirText.includes('transmit')) {
+      assentCategory.value = dirText.includes('lower court') ? 'Communication with Lower Court' : 'Order communication';
+    } else if (dirText.includes('registrar general') || dirText.includes('chief justice')) {
+      assentCategory.value = 'RG/CJ permission';
     } else {
-      assentCategory.value = 'Compliance of High Court Order';
+      assentCategory.value = 'Any other directions';
     }
 
     complianceAssentModal.classList.add('active');
@@ -560,7 +938,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   closeAssentModalBtn.addEventListener('click', closeAssentModal);
   cancelAssentBtn.addEventListener('click', closeAssentModal);
 
-  // Form submit: User gives assent to register in compliance module
   complianceAssentForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const updateId = assentUpdateId.value;
@@ -587,8 +964,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       deadline: assentDeadline.value,
       category: assentCategory.value,
       priority: assentPriority.value,
-      nature_of_compliance: assentNature.value.trim(),
-      nature: assentNature.value.trim(),
+      nature_of_compliance: assentNature.value,
+      nature: assentNature.value,
       directions: assentDirections.value.trim(),
       source_update_id: updateId,
       status: 'pending'
@@ -605,10 +982,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
       }
 
-      // Update local state
       if (upd) {
         upd.status = 'registered_in_compliance';
-        upd.compliance_id = createdComp ? createdComp.id : 'comp_' + Date.now();
+        upd.compliance_id = createdComp ? createdComp.id : `comp_${Date.now()}`;
+        persistLocalUpdates();
       }
 
       closeAssentModal();
@@ -618,37 +995,221 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderFeed();
     } catch (err) {
       console.error('Failed to register in compliance module:', err);
-      alert('Error saving compliance order: ' + err.message);
+      alert(`Error saving compliance order: ${err.message}`);
     }
   });
 
   // ── PDF Viewer Modal ──────────────────────────────────────
   function openPdfViewer(pdfFilename, title, upd) {
+    activePdfUpdate = upd;
     pdfViewerTitle.textContent = title || 'Court Order PDF';
-    pdfViewerSubtitle.textContent = `${upd.case_key} • Order No. ${upd.order_number || ''} dt. ${formatDisplayDate(upd.order_date)}`;
+    pdfViewerSubtitle.textContent = `${upd.case_key} • Order No. ${upd.order_number || upd.judgment_number || ''} dt. ${formatDisplayDate(upd.order_date || upd.judgment_date)}`;
     pdfViewerMeta.textContent = `File: ${pdfFilename} • Bench: ${upd.coram || 'Patna High Court'}`;
-    
-    // Set iframe source to the local PDF file
+
     pdfViewerFrame.src = `orders_pdf/${pdfFilename}`;
+    if (pdfAnalyzeAiBtn) {
+      pdfAnalyzeAiBtn.style.display = upd && upd.pdf_filename ? 'inline-flex' : 'none';
+    }
     pdfViewerModal.classList.add('active');
   }
 
   function closePdfViewer() {
     pdfViewerModal.classList.remove('active');
     pdfViewerFrame.src = 'about:blank';
+    activePdfUpdate = null;
   }
 
   closePdfModalBtn.addEventListener('click', closePdfViewer);
   dismissPdfModalBtn.addEventListener('click', closePdfViewer);
+  if (pdfAnalyzeAiBtn) {
+    pdfAnalyzeAiBtn.addEventListener('click', async () => {
+      if (activePdfUpdate) {
+        await reanalyzeExistingOrder(activePdfUpdate, pdfAnalyzeAiBtn);
+      }
+    });
+  }
+
+  // ── AI Order Reader Modal (Upload & Summarize any Order PDF) ─
+  function resetAiOrderModal() {
+    lastAiUploadedUpdate = null;
+    if (aiPdfFileInput) aiPdfFileInput.value = '';
+    if (aiCaseKeyInput) aiCaseKeyInput.value = '';
+    if (aiOrderNoInput) aiOrderNoInput.value = '';
+    if (aiOrderDateInput) aiOrderDateInput.value = '';
+    if (aiOrderPreviewBox) aiOrderPreviewBox.style.display = 'none';
+    if (saveAiOrderToFeedBtn) saveAiOrderToFeedBtn.style.display = 'none';
+    if (registerAiOrderComplianceBtn) registerAiOrderComplianceBtn.style.display = 'none';
+  }
+
+  if (openAiOrderReaderBtn) {
+    openAiOrderReaderBtn.addEventListener('click', () => {
+      resetAiOrderModal();
+      aiOrderModal.classList.add('active');
+    });
+  }
+  if (closeAiOrderModalBtn) closeAiOrderModalBtn.addEventListener('click', () => aiOrderModal.classList.remove('active'));
+  if (cancelAiOrderBtn) cancelAiOrderBtn.addEventListener('click', () => aiOrderModal.classList.remove('active'));
+
+  if (aiPdfFileInput) {
+    aiPdfFileInput.addEventListener('change', async () => {
+      const file = aiPdfFileInput.files?.[0];
+      if (!file) return;
+      try {
+        const buf = await file.arrayBuffer();
+        const text = await extractPdfTextFromArrayBuffer(buf);
+        const meta = extractOrderMetadataFromText(text);
+        if (meta.caseKey && !aiCaseKeyInput.value) aiCaseKeyInput.value = meta.caseKey;
+        if (meta.orderNo && !aiOrderNoInput.value) aiOrderNoInput.value = meta.orderNo;
+        if (meta.orderDate && !aiOrderDateInput.value) aiOrderDateInput.value = meta.orderDate;
+      } catch (e) {
+        console.warn('Metadata pre-read skipped:', e);
+      }
+    });
+  }
+
+  if (runAiOrderAnalyzeBtn) {
+    runAiOrderAnalyzeBtn.addEventListener('click', async () => {
+      const file = aiPdfFileInput?.files?.[0];
+      if (!file) {
+        alert('Please choose a court order PDF file first.');
+        return;
+      }
+
+      const orig = runAiOrderAnalyzeBtn.innerHTML;
+      runAiOrderAnalyzeBtn.disabled = true;
+      runAiOrderAnalyzeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Reading &amp; Analyzing…';
+
+      try {
+        const buf = await file.arrayBuffer();
+        const text = await extractPdfTextFromArrayBuffer(buf);
+        const meta = extractOrderMetadataFromText(text);
+
+        const rawKey = (aiCaseKeyInput.value || meta.caseKey || '').trim().toUpperCase();
+        const mKey = rawKey.match(/^(FA|MA|SA)\/(\d+)\/(\d{4})$/) || normalizeCaseKey(rawKey).match(/^(\d+)\/(\d{4})$/);
+        let caseCode = 'FA';
+        let caseNo = '';
+        let caseYear = '';
+        let caseKey = rawKey || 'FA/Unknown';
+        if (mKey && mKey.length === 4) {
+          caseCode = mKey[1];
+          caseNo = mKey[2];
+          caseYear = mKey[3];
+          caseKey = `${caseCode}/${caseNo}/${caseYear}`;
+        } else if (mKey && mKey.length === 3) {
+          caseNo = mKey[1];
+          caseYear = mKey[2];
+          caseKey = `FA/${caseNo}/${caseYear}`;
+        }
+
+        const ordNo = (aiOrderNoInput.value || meta.orderNo || '1').trim();
+        const ordDate = aiOrderDateInput.value || meta.orderDate || new Date().toISOString().split('T')[0];
+        if (!aiCaseKeyInput.value && caseKey !== 'FA/Unknown') aiCaseKeyInput.value = caseKey;
+        if (!aiOrderNoInput.value && ordNo) aiOrderNoInput.value = ordNo;
+        if (!aiOrderDateInput.value && ordDate) aiOrderDateInput.value = ordDate;
+
+        const analysis = await analyzeOrderTextInBrowser(text, ordDate);
+        const parties = resolveParties(caseKey);
+        const daName = resolveAssistant(caseNo, caseYear);
+
+        lastAiUploadedUpdate = {
+          id: `upd_local_${Date.now()}`,
+          case_type: caseCode === 'MA' ? 'Misc. Appeal' : (caseCode === 'SA' ? 'Second Appeal' : 'First Appeal'),
+          case_code: caseCode,
+          case_no: caseNo,
+          case_year: caseYear,
+          case_key: caseKey,
+          dealing_assistant: daName,
+          appellant: parties.appellant || '',
+          respondent: parties.respondent || '',
+          update_type: 'order',
+          title: `Court Order Analyzed (Order No. ${ordNo})`,
+          order_number: ordNo,
+          order_date: ordDate,
+          coram: analysis.coram || meta.coram || 'Patna High Court',
+          detected_at: new Date().toISOString(),
+          status: 'new',
+          gemini_summary: analysis.gemini_summary,
+          has_directions: analysis.has_directions,
+          directions: analysis.directions,
+          deadline_date: analysis.deadline_date,
+          ai_engine: analysis.engine,
+          ai_analyzed_locally: true,
+          details: `Uploaded Order PDF (${file.name}), Date: ${ordDate}`
+        };
+
+        aiOrderEngineBadge.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(analysis.engine)}`;
+        aiOrderCoramBadge.textContent = lastAiUploadedUpdate.coram;
+        aiOrderSummaryPreview.textContent = analysis.gemini_summary;
+
+        if (analysis.has_directions && analysis.directions) {
+          aiOrderDirBox.style.display = 'flex';
+          aiOrderDirTextPreview.textContent = `"${analysis.directions}"`;
+          if (analysis.deadline_date) {
+            aiOrderDeadlinePreview.style.display = 'inline-flex';
+            aiOrderDeadlinePreview.innerHTML = `<i class="fa-solid fa-calendar-check"></i> Deadline: ${esc(formatDisplayDate(analysis.deadline_date))}`;
+          } else {
+            aiOrderDeadlinePreview.style.display = 'none';
+          }
+        } else {
+          aiOrderDirBox.style.display = 'none';
+        }
+
+        aiOrderPreviewBox.style.display = 'block';
+        saveAiOrderToFeedBtn.style.display = 'inline-flex';
+        registerAiOrderComplianceBtn.style.display = 'inline-flex';
+        showToast(`Order analyzed with ${analysis.engine}!`, 'success');
+      } catch (err) {
+        console.error('AI Order Reader error:', err);
+        showToast(`Could not analyze PDF: ${err.message}`, 'warning');
+      } finally {
+        runAiOrderAnalyzeBtn.disabled = false;
+        runAiOrderAnalyzeBtn.innerHTML = orig;
+      }
+    });
+  }
+
+  async function saveUploadedOrderToFeed() {
+    if (!lastAiUploadedUpdate) return null;
+    if (!allUpdates.some(u => u.id === lastAiUploadedUpdate.id)) {
+      if (window.PortalDB && typeof window.PortalDB.insertCaseUpdate === 'function') {
+        await window.PortalDB.insertCaseUpdate(lastAiUploadedUpdate);
+      }
+      allUpdates.unshift(lastAiUploadedUpdate);
+      persistLocalUpdates();
+      updateKPIs();
+      renderFeed();
+    }
+    return lastAiUploadedUpdate;
+  }
+
+  if (saveAiOrderToFeedBtn) {
+    saveAiOrderToFeedBtn.addEventListener('click', async () => {
+      const saved = await saveUploadedOrderToFeed();
+      if (saved) {
+        aiOrderModal.classList.remove('active');
+        showToast(`Added ${saved.case_key} Order No. ${saved.order_number} to Case Updates feed.`, 'success');
+      }
+    });
+  }
+
+  if (registerAiOrderComplianceBtn) {
+    registerAiOrderComplianceBtn.addEventListener('click', async () => {
+      const saved = await saveUploadedOrderToFeed();
+      if (saved) {
+        aiOrderModal.classList.remove('active');
+        openAssentModal(saved);
+      }
+    });
+  }
 
   // ── Gemini API Key Setup ──────────────────────────────────
   function checkApiKeyStatus() {
-    const savedKey = localStorage.getItem('gemini_api_key');
+    const savedKey = (localStorage.getItem('gemini_api_key') || '').trim();
     if (savedKey) {
-      apiKeyStatusText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> Custom Gemini API Key Configured (${savedKey.substring(0, 7)}...)`;
+      apiKeyStatusText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> Gemini API Key Configured (${esc(savedKey.substring(0, 7))}...) — Browser &amp; AI Order Reader Active`;
       apiKeyInput.value = savedKey;
     } else {
-      apiKeyStatusText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--primary-blue);"></i> Default Environment Key &amp; High Court Heuristic Analyzer Active`;
+      apiKeyStatusText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--primary-blue);"></i> High Court Legal Parser Active (Add a Gemini key for full LLM order summaries)`;
       apiKeyInput.value = '';
     }
   }
@@ -665,38 +1226,66 @@ document.addEventListener('DOMContentLoaded', async () => {
     const key = apiKeyInput.value.trim();
     if (key) {
       localStorage.setItem('gemini_api_key', key);
-      showToast('Gemini API Key saved successfully!', 'success');
+      showToast('Gemini API Key saved! You can now click "AI Analyze" on orders or use AI Order Reader.', 'success');
     } else {
       localStorage.removeItem('gemini_api_key');
-      showToast('Using default environment key & legal parser.', 'info');
+      showToast('Cleared custom API key. Using built-in legal parser.', 'info');
     }
+    checkApiKeyStatus();
     apiKeyModal.classList.remove('active');
   });
 
-  // ── Trigger Scan Now ───────────────────────────────────────
-  triggerScanBtn.addEventListener('click', () => {
+  // ── Refresh Live Remote Updates ────────────────────────────
+  async function fetchFreshRemoteArray(url, varName) {
+    const resp = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const text = await resp.text();
+    const re = new RegExp(`const\\s+${varName}\\s*=\\s*(\\[[\\s\\S]*?\\]);`);
+    const m = text.match(re);
+    if (!m) return null;
+    return JSON.parse(m[1]);
+  }
+
+  triggerScanBtn.addEventListener('click', async () => {
     triggerScanBtn.disabled = true;
     const origHtml = triggerScanBtn.innerHTML;
-    triggerScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Checking Status Pages...`;
+    triggerScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Syncing Remote Data…`;
 
-    showToast('Background monitor checking mapped case status pages...', 'info');
+    try {
+      const [freshUpdates, freshCompliances] = await Promise.all([
+        fetchFreshRemoteArray('../shared/case_updates_data.js', 'CASE_UPDATES_DATA').catch(() => null),
+        fetchFreshRemoteArray('../shared/compliances_data.js', 'COMPLIANCES_DATA').catch(() => null)
+      ]);
 
-    setTimeout(() => {
+      if (Array.isArray(freshUpdates)) {
+        window.CASE_UPDATES_DATA = freshUpdates;
+      }
+      if (Array.isArray(freshCompliances)) {
+        window.COMPLIANCES_DATA = freshCompliances;
+      }
+
+      await loadData();
+      if (liveSyncStatus) {
+        const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        liveSyncStatus.innerHTML = `<i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Synced ${nowTime}`;
+      }
+      showToast(`Synced ${allUpdates.length} remote case update(s) from cloud store.`, 'success');
+    } catch (err) {
+      console.warn('Refresh error:', err);
+      await loadData();
+      showToast('Loaded cached updates (remote fetch unavailable offline).', 'warning');
+    } finally {
       triggerScanBtn.disabled = false;
       triggerScanBtn.innerHTML = origHtml;
-      loadData();
-      showToast('All mapped case status pages are up-to-date!', 'success');
-    }, 1500);
+    }
   });
 
   // ── Mark All Read ──────────────────────────────────────────
-  markAllReadBtn.addEventListener('click', async () => {
+  markAllReadBtn.addEventListener('click', () => {
     allUpdates.forEach(u => {
       if (u.status === 'new') u.status = 'reviewed';
     });
-    try {
-      localStorage.setItem('phc_case_updates_records', JSON.stringify(allUpdates));
-    } catch(e) {}
+    persistLocalUpdates();
     showToast('All new updates marked as reviewed.', 'info');
     updateKPIs();
     renderFeed();
@@ -725,22 +1314,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // KPI card click to filter
-  document.getElementById('cardTotalUpdates').addEventListener('click', () => {
-    setActiveTab('all');
-  });
-  document.getElementById('cardOrders').addEventListener('click', () => {
-    setActiveTab('orders');
-  });
-  document.getElementById('cardPendingAction').addEventListener('click', () => {
-    setActiveTab('needs_compliance');
-  });
-  document.getElementById('cardDocuments').addEventListener('click', () => {
-    setActiveTab('documents');
-  });
-  document.getElementById('cardAoFilings').addEventListener('click', () => {
-    setActiveTab('ao_filings');
-  });
+  document.getElementById('cardTotalUpdates').addEventListener('click', () => setActiveTab('all'));
+  document.getElementById('cardOrders').addEventListener('click', () => setActiveTab('orders'));
+  document.getElementById('cardPendingAction').addEventListener('click', () => setActiveTab('needs_compliance'));
+  document.getElementById('cardDocuments').addEventListener('click', () => setActiveTab('documents'));
+  document.getElementById('cardAoFilings').addEventListener('click', () => setActiveTab('ao_filings'));
 
   function setActiveTab(filterName) {
     filterTabs.querySelectorAll('.tab-btn').forEach(b => {
@@ -751,5 +1329,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // Initial load
+  checkApiKeyStatus();
   await loadData();
 });
