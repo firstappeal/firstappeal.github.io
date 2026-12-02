@@ -268,8 +268,11 @@
                recentCases.forEach(c => {
                    if (c.case_no && c.case_year) {
                        const key = `FA/${c.case_no}/${c.case_year}`;
-                       if (!CASES_DB[key]) {
-                           CASES_DB[key] = { appellant: c.appellant, respondent: c.respondent };
+                       if (!CASES_DB[key] || (!CASES_DB[key].appellant && c.appellant)) {
+                           CASES_DB[key] = {
+                               appellant: c.appellant || (CASES_DB[key] && CASES_DB[key].appellant) || '',
+                               respondent: c.respondent || (CASES_DB[key] && CASES_DB[key].respondent) || ''
+                           };
                        }
                    }
                });
@@ -297,8 +300,8 @@
   </script>
 
   <!-- Main Script -->
-    <script src="../shared/db.js?v=8"></script>
+    <script src="../shared/db.js?v=9"></script>
     <script src="../shared/case_urls.js?v=2"></script>
-  <script src="script.js?v=2"></script>
+  <script src="script.js?v=3"></script>
 </body>
 </html>

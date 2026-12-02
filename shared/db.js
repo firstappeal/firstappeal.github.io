@@ -21,16 +21,23 @@
       const recs = Array.isArray(records) ? records : [records];
       const localStore = JSON.parse(localStorage.getItem('phc_local_cases_db') || '{}');
       recs.forEach(r => {
+        if (!r) return;
         const cType = r.case_type || 'FA';
         const code = cType === 'First Appeal' ? 'FA' : cType;
         if (r.case_no && r.case_year) {
           const key = `${code}/${r.case_no}/${r.case_year}`;
-          const val = { appellant: r.appellant || '', respondent: r.respondent || '' };
-          localStore[key] = val;
-          if (typeof CASES_DB !== 'undefined') {
-            CASES_DB[key] = val;
+          const dj = (r.data_json && typeof r.data_json === 'object') ? r.data_json : {};
+          const existing = (typeof CASES_DB !== 'undefined' && CASES_DB[key]) || localStore[key] || {};
+          const app = (r.appellant !== undefined ? r.appellant : dj.appellant) || existing.appellant || '';
+          const resp = (r.respondent !== undefined ? r.respondent : dj.respondent) || existing.respondent || '';
+          if (app || resp) {
+            const val = { appellant: app, respondent: resp };
+            localStore[key] = val;
+            if (typeof CASES_DB !== 'undefined') {
+              CASES_DB[key] = val;
+            }
           }
-          const statusUrl = r.case_status_url || (r.data_json && r.data_json.case_status_url);
+          const statusUrl = r.case_status_url || dj.case_status_url;
           if (statusUrl && typeof window.registerCaseStatusUrl === 'function') {
             window.registerCaseStatusUrl(code, r.case_no, r.case_year, statusUrl);
           }
@@ -46,7 +53,25 @@
     try {
       const savedLocal = JSON.parse(localStorage.getItem('phc_local_cases_db') || '{}');
       if (typeof CASES_DB !== 'undefined') {
-        Object.assign(CASES_DB, savedLocal);
+        let cleaned = false;
+        for (const [k, v] of Object.entries(savedLocal)) {
+          const existing = CASES_DB[k] || {};
+          const app = (v && v.appellant) || existing.appellant || '';
+          const resp = (v && v.respondent) || existing.respondent || '';
+          if (app || resp) {
+            CASES_DB[k] = { appellant: app, respondent: resp };
+            if (!v || (!v.appellant && !v.respondent)) {
+              delete savedLocal[k];
+              cleaned = true;
+            }
+          } else {
+            delete savedLocal[k];
+            cleaned = true;
+          }
+        }
+        if (cleaned) {
+          localStorage.setItem('phc_local_cases_db', JSON.stringify(savedLocal));
+        }
       }
     } catch(e) {}
   }

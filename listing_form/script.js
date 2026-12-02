@@ -117,9 +117,54 @@ function showToast(msg) {
 let CASE_WARNING_FLAGS = new Map();
 
 function normalizeListingKey(raw) {
-  let c = String(raw || '').trim().toUpperCase().replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+  const primary = String(raw || '').split(/\bwith\b/i)[0].trim();
+  const c = primary.toUpperCase().replace(/\s+/g, '').replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
   const m = c.match(/^(\d+)\/(\d{4})/);
   return m ? `${m[1]}/${m[2]}` : c;
+}
+
+/** Resolve a case record from CASES_DB supporting FA/num/year, num/year, leading zeros, and "with" clauses. */
+function lookupCaseInDB(rawCaseNo, nature = 'FA') {
+  if (typeof CASES_DB === 'undefined' || !rawCaseNo) return null;
+  const primary = String(rawCaseNo).split(/\bwith\b/i)[0].trim();
+  if (!primary) return null;
+
+  const upperNoSpace = primary.toUpperCase().replace(/\s+/g, '');
+  const cleanNature = String(nature || 'FA').trim().toUpperCase() || 'FA';
+  const normKey = normalizeListingKey(primary);
+  const candidates = [upperNoSpace, `${cleanNature}/${upperNoSpace}`];
+  if (normKey) {
+    candidates.push(`${cleanNature}/${normKey}`, `FA/${normKey}`);
+    const stripped = normKey.replace(/^0+(\d+\/\d{4})$/, '$1');
+    if (stripped !== normKey) {
+      candidates.push(`${cleanNature}/${stripped}`, `FA/${stripped}`);
+    }
+  }
+
+  for (const key of candidates) {
+    if (key && CASES_DB[key]) {
+      return { key, data: CASES_DB[key] };
+    }
+  }
+
+  // Case-insensitive fallback if custom entries use mixed casing
+  const targetSuffix = normKey ? `/${normKey}` : '';
+  for (const key of Object.keys(CASES_DB)) {
+    const normDbKey = key.toUpperCase().replace(/\s+/g, '');
+    if (normDbKey === upperNoSpace || (targetSuffix && normDbKey.endsWith(targetSuffix))) {
+      return { key, data: CASES_DB[key] };
+    }
+  }
+  return null;
+}
+
+/** Resolve the dealing assistant for a case number from ASSISTANTS_DB. */
+function lookupAssistantInDB(rawCaseNo) {
+  if (typeof ASSISTANTS_DB === 'undefined' || !rawCaseNo) return '';
+  const trimmed = String(rawCaseNo).trim();
+  const normKey = normalizeListingKey(trimmed);
+  const stripped = normKey.replace(/^0+(\d+\/\d{4})$/, '$1');
+  return ASSISTANTS_DB[trimmed] || ASSISTANTS_DB[normKey] || ASSISTANTS_DB[stripped] || '';
 }
 
 async function loadCaseWarningFlags() {
@@ -135,7 +180,7 @@ async function loadCaseWarningFlags() {
 
     const [comps, crRows] = await Promise.all([
       window.PortalDB.getCompliances().catch(() => []),
-      window.PortalDB.getCaseRecords('case_no,case_year,data_json').catch(() => [])
+      window.PortalDB.getCaseRecords('case_type,case_no,case_year,appellant,respondent,data_json').catch(() => [])
     ]);
 
     (comps || []).forEach(c => {
@@ -164,7 +209,20 @@ async function loadCaseWarningFlags() {
     });
 
     CASE_WARNING_FLAGS = map;
-    document.querySelectorAll('#editorTableBody tr').forEach(tr => refreshRowWarnings(tr));
+    document.querySelectorAll('#editorTableBody tr').forEach(tr => {
+      refreshRowWarnings(tr);
+      const caseInp = tr.querySelector('.case-no-field');
+      const appInp = tr.querySelector('.appellant-field');
+      const natureVal = tr.querySelector('.nature-field')?.value || 'FA';
+      if (caseInp && appInp && !appInp.value.trim() && caseInp.value.trim()) {
+        const match = lookupCaseInDB(caseInp.value, natureVal);
+        if (match && match.data && match.data.appellant) {
+          appInp.value = match.data.appellant;
+          appInp.dataset.autoFilled = '1';
+        }
+      }
+    });
+    syncPrintTable();
   } catch (e) {
     console.warn('Warning flags fetch skipped:', e);
   }
@@ -215,12 +273,17 @@ document.addEventListener('DOMContentLoaded', () => {
   syncHeaders();
   loadCaseWarningFlags();
   
-  // Global click listener to close autocomplete dropdowns
+  // Global click & scroll listeners to close autocomplete dropdowns
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.autocomplete-cell')) {
       closeAllSuggestions();
     }
   });
+  window.addEventListener('scroll', (e) => {
+    if (!e.target || !e.target.closest || !e.target.closest('.suggestions-list')) {
+      closeAllSuggestions();
+    }
+  }, true);
 });
 
 // ── Save Lists to LocalStorage ──────────────────────────────────────
@@ -351,8 +414,9 @@ function addNewRow(data = {}) {
   
   const natureVal = data.nature || 'FA';
   const caseNoVal = data.case_no || '';
-  const appellantVal = data.appellant || '';
-  const assistantVal = data.assistant || '';
+  const initialCaseMatch = (!data.appellant && caseNoVal) ? lookupCaseInDB(caseNoVal, natureVal) : null;
+  const appellantVal = data.appellant || (initialCaseMatch && initialCaseMatch.data && initialCaseMatch.data.appellant) || '';
+  const assistantVal = data.assistant || (caseNoVal ? lookupAssistantInDB(caseNoVal) : '');
   const headingVal = data.heading || '';
   const directionVal = data.direction || '';
   const remarksVal = data.remarks || '';
@@ -421,7 +485,16 @@ function addNewRow(data = {}) {
   const caseNoInput = tr.querySelector('.case-no-field');
   const suggestionsDiv = tr.querySelector('.suggestions-list');
   const appellantInput = tr.querySelector('.appellant-field');
+  const assistantInput = tr.querySelector('.assistant-field');
   const judgeSelect = tr.querySelector('.judge-field');
+
+  if (!data.appellant && initialCaseMatch && initialCaseMatch.data && initialCaseMatch.data.appellant) {
+    appellantInput.dataset.autoFilled = '1';
+  }
+
+  appellantInput.addEventListener('input', () => {
+    delete appellantInput.dataset.autoFilled;
+  });
   
   // If judge was explicitly provided, mark as manual so rule re-calculation doesn't overwrite it
   if (effectiveJudge && JUDGES.includes(effectiveJudge)) {
@@ -430,47 +503,59 @@ function addNewRow(data = {}) {
   }
   
   let activeIndex = -1;
-  
-  caseNoInput.addEventListener('input', () => {
-    // Auto-calculate judge if not manually overridden
+
+  function applyCaseLookup(rawVal, selectedKey = null) {
+    const trimmed = String(rawVal || '').trim();
     if (!tr.dataset.manualJudge) {
       const heading = tr.querySelector('.heading-field').value;
-      judgeSelect.value = evaluateJudge(heading, caseNoInput.value);
+      judgeSelect.value = evaluateJudge(heading, trimmed);
     }
 
-    // Auto-populate Assistant if matches (supports FA/3/1973 and 3/1973)
-    const assistantInput = tr.querySelector('.assistant-field');
-    const caseVal = caseNoInput.value.trim();
-    const normKey = normalizeListingKey(caseVal);
-    if (typeof ASSISTANTS_DB !== 'undefined' && (ASSISTANTS_DB[caseVal] || ASSISTANTS_DB[normKey])) {
-      assistantInput.value = ASSISTANTS_DB[caseVal] || ASSISTANTS_DB[normKey];
-    } else {
-      assistantInput.value = '';
+    assistantInput.value = trimmed ? lookupAssistantInDB(trimmed) : '';
+
+    const match = (selectedKey && typeof CASES_DB !== 'undefined' && CASES_DB[selectedKey])
+      ? { key: selectedKey, data: CASES_DB[selectedKey] }
+      : lookupCaseInDB(trimmed, natureVal);
+
+    if (match && match.data && match.data.appellant) {
+      appellantInput.value = match.data.appellant;
+      appellantInput.dataset.autoFilled = '1';
+    } else if (!trimmed || appellantInput.dataset.autoFilled === '1') {
+      appellantInput.value = '';
+      delete appellantInput.dataset.autoFilled;
     }
 
     refreshRowWarnings(tr);
     syncPrintTable();
+  }
+  
+  caseNoInput.addEventListener('input', () => {
+    applyCaseLookup(caseNoInput.value);
     
     const query = caseNoInput.value.trim().toUpperCase().replace(/\s+/g, '');
     activeIndex = -1;
     
     if (!query || typeof CASES_DB === 'undefined') {
       suggestionsDiv.style.display = 'none';
-      if (!query) {
-        appellantInput.value = '';
-        syncPrintTable();
-      }
       return;
     }
     
-    const matches = [];
+    const exactMatches = [];
+    const prefixMatches = [];
+    const otherMatches = [];
+    const faQuery = `FA/${query}`;
     for (const key of Object.keys(CASES_DB)) {
       const normalizedKey = key.toUpperCase().replace(/\s+/g, '');
-      if (normalizedKey.includes(query)) {
-        matches.push(key);
+      if (normalizedKey === query || normalizedKey === faQuery) {
+        exactMatches.push(key);
+      } else if (normalizedKey.startsWith(query) || normalizedKey.startsWith(faQuery)) {
+        prefixMatches.push(key);
+      } else if (normalizedKey.includes(query)) {
+        otherMatches.push(key);
       }
-      if (matches.length >= 10) break;
+      if (exactMatches.length + prefixMatches.length >= 10) break;
     }
+    const matches = [...exactMatches, ...prefixMatches, ...otherMatches].slice(0, 10);
     
     if (matches.length === 0) {
       suggestionsDiv.style.display = 'none';
@@ -478,6 +563,13 @@ function addNewRow(data = {}) {
     }
     
     renderSuggestions(matches);
+  });
+
+  caseNoInput.addEventListener('blur', () => {
+    setTimeout(() => {
+      applyCaseLookup(caseNoInput.value);
+      suggestionsDiv.style.display = 'none';
+    }, 200);
   });
   
   caseNoInput.addEventListener('keydown', (e) => {
@@ -526,6 +618,14 @@ function addNewRow(data = {}) {
       });
       suggestionsDiv.appendChild(div);
     });
+    const rect = caseNoInput.getBoundingClientRect();
+    if (rect.width > 0) {
+      suggestionsDiv.style.position = 'fixed';
+      suggestionsDiv.style.top = rect.bottom + 'px';
+      suggestionsDiv.style.left = rect.left + 'px';
+      suggestionsDiv.style.width = Math.max(rect.width, 180) + 'px';
+      suggestionsDiv.style.right = 'auto';
+    }
     suggestionsDiv.style.display = 'block';
   }
   
@@ -538,28 +638,7 @@ function addNewRow(data = {}) {
     
     caseNoInput.value = displayVal;
     suggestionsDiv.style.display = 'none';
-    
-    const caseData = CASES_DB[selectedKey];
-    if (caseData && caseData.appellant) {
-      appellantInput.value = caseData.appellant;
-    }
-    
-    // Recalculate judge if not manually overridden
-    if (!tr.dataset.manualJudge) {
-      const heading = tr.querySelector('.heading-field').value;
-      judgeSelect.value = evaluateJudge(heading, displayVal);
-    }
-    
-    // Auto-populate Assistant
-    const assistantInput = tr.querySelector('.assistant-field');
-    if (typeof ASSISTANTS_DB !== 'undefined' && ASSISTANTS_DB[displayVal]) {
-      assistantInput.value = ASSISTANTS_DB[displayVal];
-    } else {
-      assistantInput.value = '';
-    }
-
-    refreshRowWarnings(tr);
-    syncPrintTable(); // update print preview without re-ordering the editor
+    applyCaseLookup(displayVal, selectedKey);
   }
 
   refreshRowWarnings(tr);
@@ -1345,8 +1424,9 @@ async function handlePdfUpload(event) {
           allocatedJudge = findJudgeInText(chunk) || '';
         }
 
-        const appellantName = casesMapBySuffix[item.caseNo] || '';
-        const assistantName = (typeof ASSISTANTS_DB !== 'undefined' && ASSISTANTS_DB[item.caseNo]) ? ASSISTANTS_DB[item.caseNo] : '';
+        const resolvedPdfCase = !casesMapBySuffix[item.caseNo] ? lookupCaseInDB(item.caseNo, item.nature || 'FA') : null;
+        const appellantName = casesMapBySuffix[item.caseNo] || (resolvedPdfCase && resolvedPdfCase.data && resolvedPdfCase.data.appellant) || '';
+        const assistantName = lookupAssistantInDB(item.caseNo);
 
         // Heading, Direction, Remarks are left blank per user requirement
         parsedCases.push({
@@ -1376,8 +1456,9 @@ async function handlePdfUpload(event) {
       }
 
       for (const caseNoVal of uniqueFallback) {
-        const appellantName = casesMapBySuffix[caseNoVal] || '';
-        const assistantName = (typeof ASSISTANTS_DB !== 'undefined' && ASSISTANTS_DB[caseNoVal]) ? ASSISTANTS_DB[caseNoVal] : '';
+        const resolvedFallbackCase = !casesMapBySuffix[caseNoVal] ? lookupCaseInDB(caseNoVal, 'FA') : null;
+        const appellantName = casesMapBySuffix[caseNoVal] || (resolvedFallbackCase && resolvedFallbackCase.data && resolvedFallbackCase.data.appellant) || '';
+        const assistantName = lookupAssistantInDB(caseNoVal);
 
         parsedCases.push({
           nature: 'FA',
