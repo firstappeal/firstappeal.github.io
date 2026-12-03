@@ -2,8 +2,17 @@ name: Daily Causelist Updater
 
 on:
   schedule:
-    # Runs at 13:30 UTC (7:00 PM IST) every day
+    # Runs at 08:00, 11:30, 19:00, and 22:30 IST every day
+    - cron: '30 2 * * *'
+    - cron: '0 6 * * *'
     - cron: '30 13 * * *'
+    - cron: '0 17 * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/scripts/update_causelist.py'
+      - '.github/workflows/causelist_updater.yml'
   workflow_dispatch: # Allows manual triggering from the Actions tab
 
 jobs:

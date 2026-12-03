@@ -184,12 +184,28 @@ function renderTable() {
 
 function renderTimeline() {
     const today = new Date();
+    const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const minDate = new Date(2026, 8, 1);
+
+    // Include tomorrow / upcoming dates if already printed & scraped (up to +5 days ahead)
+    let startDay = todayDay;
+    const maxAllowedFuture = new Date(todayDay.getFullYear(), todayDay.getMonth(), todayDay.getDate() + 5);
+    allScrapedLists.forEach(l => {
+        if (!l._normalizedDate) return;
+        const parts = l._normalizedDate.split('-').map(Number);
+        if (parts.length === 3) {
+            const ld = new Date(parts[0], parts[1] - 1, parts[2]);
+            if (ld > startDay && ld <= maxAllowedFuture) {
+                startDay = ld;
+            }
+        }
+    });
+
+    const bottomDay = new Date(todayDay.getFullYear(), todayDay.getMonth(), todayDay.getDate() - 29);
+    const effectiveMin = bottomDay > minDate ? bottomDay : minDate;
     let timelineHtml = '';
 
-    for (let i = 0; i < 30; i++) {
-        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-        if (d < minDate) break;
+    for (let d = new Date(startDay); d >= effectiveMin; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)) {
 
         const yr  = d.getFullYear();
         const mon = String(d.getMonth() + 1).padStart(2, '0');
