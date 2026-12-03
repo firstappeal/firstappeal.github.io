@@ -82,16 +82,42 @@ const DEFAULT_ROWS = [];
 // ── Print Mode State ───────────────────────────────────────────────
 let currentPrintMode = 'full'; // 'full' or 'short'
 
+function escPrintHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function triggerPrintAfterSync() {
+  const count = syncPrintTable();
+  if (!count) {
+    alert('प्रिंट करने के लिए कोई केस नहीं है। (No cases to print.)');
+    return;
+  }
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.print();
+    });
+  });
+}
+
 async function printShort() {
   currentPrintMode = 'short';
-  syncPrintTable();
-  window.print();
+  triggerPrintAfterSync();
 }
 
 async function printFull() {
   currentPrintMode = 'full';
-  syncPrintTable();
-  window.print();
+  triggerPrintAfterSync();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeprint', () => {
+    syncPrintTable();
+  });
 }
 
 function showToast(msg) {
@@ -736,47 +762,59 @@ function sortEditorTableDescending() {
 // ── Sync Editor Table to Print Table (Grouped by Judge) ──────────
 function syncPrintTable() {
   const printPage = document.getElementById('printPage');
+  if (!printPage) return 0;
   printPage.innerHTML = '';
-  
-  const courtHeaderVal = document.getElementById('head_court').value.trim() || 'IN THE HIGH COURT OF JUDICATURE AT PATNA';
-  const dateVal = document.getElementById('head_date').value.trim();
-  
-  // 1. Gather all case data
+
+  const courtHeaderVal = document.getElementById('head_court')?.value.trim() || 'IN THE HIGH COURT OF JUDICATURE AT PATNA';
+  const benchHeaderVal = document.getElementById('head_bench')?.value.trim() || '';
+  const dateVal = document.getElementById('head_date')?.value.trim() || '';
+
+  // 1. Gather all non-empty case rows
   const rows = document.querySelectorAll('#editorTableBody tr');
   const groupedCases = {};
-  
-  // Initialize groupings for all current Judges
+  let totalPrintableCases = 0;
+
   JUDGES.forEach(j => {
     groupedCases[j] = [];
   });
-  
+
   rows.forEach((row) => {
-    const nature = row.querySelector('.nature-label').textContent.trim();
-    const case_no = row.querySelector('.case-no-field').value.trim();
-    const appellant = row.querySelector('.appellant-field').value.trim();
-    const assistant = row.querySelector('.assistant-field').value.trim();
-    const heading = row.querySelector('.heading-field').value.trim();
-    const direction = row.querySelector('.direction-field').value.trim();
-    const remarks = row.querySelector('.remarks-field').value.trim();
-    const judge = row.querySelector('.judge-field').value;
-    
+    const nature = row.querySelector('.nature-label')?.textContent?.trim() || 'FA';
+    const case_no = row.querySelector('.case-no-field')?.value?.trim() || '';
+    const appellant = row.querySelector('.appellant-field')?.value?.trim() || '';
+    const assistant = row.querySelector('.assistant-field')?.value?.trim() || '';
+    const heading = row.querySelector('.heading-field')?.value?.trim() || '';
+    const direction = row.querySelector('.direction-field')?.value?.trim() || '';
+    const remarks = row.querySelector('.remarks-field')?.value?.trim() || '';
+    const rawJudge = row.querySelector('.judge-field')?.value?.trim() || '';
+    const judge = rawJudge || 'Unassigned';
+
+    if (!case_no && !appellant && !assistant && !heading && !direction && !remarks) {
+      return; // Skip completely blank placeholder rows
+    }
+
     if (!groupedCases[judge]) {
       groupedCases[judge] = [];
     }
-    
     groupedCases[judge].push({ nature, case_no, appellant, assistant, heading, direction, remarks });
+    totalPrintableCases++;
   });
-  
-  // 2. Render separate tables for Judges who have cases
-  let firstRender = true;
-  JUDGES.forEach(judgeName => {
+
+  // 2. Render separate tables for ALL judges that have cases (including custom/old/unassigned judges)
+  const orderedJudges = [
+    ...JUDGES,
+    ...Object.keys(groupedCases).filter(j => !JUDGES.includes(j))
+  ];
+
+  let renderedSections = 0;
+  orderedJudges.forEach(judgeName => {
     const cases = groupedCases[judgeName] || [];
-    if (cases.length === 0) return; // Skip if no cases assigned to this Judge
-    
+    if (cases.length === 0) return;
+
     // Sort cases in descending order according to year and case number
     cases.sort((a, b) => {
       const parseCaseNo = str => {
-        const firstCase = str.split(/\bwith\b/i)[0].trim();
+        const firstCase = String(str || '').split(/\bwith\b/i)[0].trim();
         const parts = firstCase.split('/');
         let year = 0, num = 0;
         if (parts.length >= 2) {
@@ -794,50 +832,55 @@ function syncPrintTable() {
       }
       return bVal.num - aVal.num;
     });
-    
+
     const judgeSection = document.createElement('div');
-    judgeSection.className = 'print-judge-section';
-    
-      let theadHTML = '';
-      if (currentPrintMode === 'short') {
-        theadHTML = `
-          <tr>
-            <th style="width: 10%; text-align: center;">Sl. No.</th>
-            <th style="width: 20%;">Case no. and Year</th>
-            <th style="width: 50%;">Name of Appellant</th>
-            <th style="width: 20%;">Dealing Assistant</th>
-          </tr>
-        `;
-      } else {
-        theadHTML = `
-          <tr>
-            <th style="width: 5%; text-align: center;">Sl. No.</th>
-            <th style="width: 8%; text-align: center;">Nature</th>
-            <th style="width: 15%;">Case no. and Year</th>
-            <th style="width: 32%;">Name of Appellant</th>
-            <th style="width: 15%;">Heading</th>
-            <th style="width: 15%;">Specific direction for listing if any</th>
-            <th style="width: 10%;">Remarks</th>
-          </tr>
-        `;
-      }
+    judgeSection.className = renderedSections > 0 ? 'print-judge-section page-break' : 'print-judge-section';
+    renderedSections++;
+
+    let theadHTML = '';
+    if (currentPrintMode === 'short') {
+      theadHTML = `
+        <tr>
+          <th style="width: 8%; text-align: center;">Sl. No.</th>
+          <th style="width: 22%;">Case no. and Year</th>
+          <th style="width: 48%;">Name of Appellant</th>
+          <th style="width: 22%;">Dealing Assistant</th>
+        </tr>
+      `;
+    } else {
+      theadHTML = `
+        <tr>
+          <th style="width: 5%; text-align: center;">Sl. No.</th>
+          <th style="width: 7%; text-align: center;">Nature</th>
+          <th style="width: 15%;">Case no. and Year</th>
+          <th style="width: 31%;">Name of Appellant</th>
+          <th style="width: 14%;">Heading</th>
+          <th style="width: 18%;">Specific direction for listing if any</th>
+          <th style="width: 10%;">Remarks</th>
+        </tr>
+      `;
+    }
+
+    const subTitlePrefix = (benchHeaderVal && benchHeaderVal.toUpperCase() !== 'LIST OF FA CASES FOR LISTING')
+      ? `${benchHeaderVal} — BEFORE:`
+      : 'LIST OF FA CASES BEFORE:';
 
     judgeSection.innerHTML = `
       <div class="print-header">
-        <h3>${courtHeaderVal}</h3>
-        <h4>LIST OF FA CASES BEFORE: ${judgeName.toUpperCase()}</h4>
+        <h3>${escPrintHtml(courtHeaderVal)}</h3>
+        <h4>${escPrintHtml(subTitlePrefix)} ${escPrintHtml(judgeName.toUpperCase())}</h4>
         <div class="print-date-row">
-          <span>Date for Listing: <strong>${dateVal}</strong></span>
+          <span>Date for Listing: <strong class="p_date_span">${escPrintHtml(dateVal)}</strong></span>
         </div>
       </div>
-      
+
       <table class="print-table">
         <thead>
           ${theadHTML}
         </thead>
         <tbody>
           ${cases.map((c, idx) => {
-            let formattedCaseNo = c.case_no || '&nbsp;';
+            let formattedCaseNo = escPrintHtml(c.case_no) || '&nbsp;';
             if (c.case_no && /\bwith\b/i.test(c.case_no)) {
               const nature = (c.nature || '').trim();
               formattedCaseNo = c.case_no.split(/\bwith\b/i).map((part, index) => {
@@ -846,43 +889,40 @@ function syncPrintTable() {
                   if (nature && !p.toLowerCase().startsWith(nature.toLowerCase())) {
                     p = nature + ' ' + p;
                   }
-                  return 'with ' + p;
+                  return 'with ' + escPrintHtml(p);
                 }
-                return p;
+                return escPrintHtml(p);
               }).join('<br/>');
             }
-            
-            let rowHTML = '';
+
             if (currentPrintMode === 'short') {
-              rowHTML = `
+              return `
               <tr>
                 <td style="text-align: center;">${idx + 1}</td>
                 <td>${formattedCaseNo}</td>
-                <td>${c.appellant || '&nbsp;'}</td>
-                <td>${c.assistant || '&nbsp;'}</td>
-              </tr>
-              `;
-            } else {
-              rowHTML = `
-              <tr>
-                <td style="text-align: center;">${idx + 1}</td>
-                <td style="text-align: center;">${c.nature || '&nbsp;'}</td>
-                <td>${formattedCaseNo}</td>
-                <td>${c.appellant || '&nbsp;'}</td>
-                <td>${c.heading || '&nbsp;'}</td>
-                <td>${c.direction || '&nbsp;'}</td>
-                <td>${c.remarks || '&nbsp;'}</td>
-              </tr>
-              `;
+                <td>${c.appellant ? escPrintHtml(c.appellant) : '&nbsp;'}</td>
+                <td>${c.assistant ? escPrintHtml(c.assistant) : '&nbsp;'}</td>
+              </tr>`;
             }
-            return rowHTML;
+            return `
+            <tr>
+              <td style="text-align: center;">${idx + 1}</td>
+              <td style="text-align: center;">${c.nature ? escPrintHtml(c.nature) : '&nbsp;'}</td>
+              <td>${formattedCaseNo}</td>
+              <td>${c.appellant ? escPrintHtml(c.appellant) : '&nbsp;'}</td>
+              <td>${c.heading ? escPrintHtml(c.heading) : '&nbsp;'}</td>
+              <td>${c.direction ? escPrintHtml(c.direction) : '&nbsp;'}</td>
+              <td>${c.remarks ? escPrintHtml(c.remarks) : '&nbsp;'}</td>
+            </tr>`;
           }).join('')}
         </tbody>
       </table>
     `;
-    
+
     printPage.appendChild(judgeSection);
   });
+
+  return totalPrintableCases;
 }
 
 // ── Judges List Settings UI Renderer ──────────────────────────────
@@ -1582,6 +1622,7 @@ async function viewCloudLists() {
 
   const overlay = document.createElement('div');
   overlay.id = '_causeListModal';
+  overlay.className = 'no-print';
   overlay.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;';
 
   function renderCauseListTable() {
@@ -1650,8 +1691,19 @@ async function viewCloudLists() {
         if (lastRow) {
           const judgeSelect = lastRow.querySelector('.judge-field');
           if (judgeSelect && caseData.judge) {
-            judgeSelect.value = caseData.judge;
-            
+            let targetJudge = caseData.judge;
+            if (!Array.from(judgeSelect.options).some(o => o.value === targetJudge)) {
+              const fuzzy = typeof findJudgeInText === 'function' ? findJudgeInText(targetJudge) : null;
+              if (fuzzy && Array.from(judgeSelect.options).some(o => o.value === fuzzy)) {
+                targetJudge = fuzzy;
+              } else {
+                const extraOpt = document.createElement('option');
+                extraOpt.value = targetJudge;
+                extraOpt.textContent = targetJudge;
+                judgeSelect.appendChild(extraOpt);
+              }
+            }
+            judgeSelect.value = targetJudge;
           }
         }
       });

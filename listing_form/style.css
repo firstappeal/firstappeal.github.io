@@ -424,13 +424,18 @@ body {
 @media print {
   @page {
     size: A4 landscape;
-    margin: 15mm 15mm 15mm 15mm;
+    margin: 12mm 12mm 12mm 12mm;
   }
 
-  body {
+  html, body {
     background: #fff !important;
     color: #000 !important;
     padding: 0 !important;
+    margin: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    width: 100% !important;
+    overflow: visible !important;
     font-size: 10pt !important;
   }
 
@@ -448,7 +453,9 @@ body {
 
   .print-header {
     text-align: center;
-    margin-bottom: 20pt;
+    margin-bottom: 14pt;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
   }
   .print-header h3 {
     font-size: 14pt;
@@ -464,21 +471,30 @@ body {
   .print-date-row {
     font-size: 10pt;
     text-align: right;
-    margin-bottom: 10pt;
+    margin-bottom: 8pt;
   }
 
   .print-table {
     width: 100% !important;
+    table-layout: fixed !important;
     border-collapse: collapse !important;
-    margin-top: 5pt;
+    margin-top: 4pt;
+  }
+  .print-table thead {
+    display: table-header-group !important;
+  }
+  .print-table tbody {
+    display: table-row-group !important;
   }
   .print-table th, .print-table td {
     border: 1px solid #000 !important;
-    padding: 6pt 8pt !important;
-    font-size: 10pt !important;
+    padding: 5pt 7pt !important;
+    font-size: 9.5pt !important;
     color: #000 !important;
     vertical-align: top !important;
     line-height: 1.3 !important;
+    word-wrap: break-word !important;
+    overflow-wrap: break-word !important;
   }
   .print-table th {
     background-color: #f2f2f2 !important;
@@ -489,20 +505,20 @@ body {
   .print-table td {
     background: transparent !important;
   }
-  
-  /* Prevent table splitting issues */
-  tr {
+
+  /* Prevent table row splitting issues */
+  .print-table tr {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
 
   /* Judge Wise Page-Break Rules */
   .print-judge-section {
+    page-break-before: auto !important;
+    break-before: auto !important;
+  }
+  .print-judge-section.page-break {
     page-break-before: always !important;
     break-before: page !important;
-  }
-  .print-judge-section:first-of-type {
-    page-break-before: avoid !important;
-    break-before: avoid !important;
   }
 }
