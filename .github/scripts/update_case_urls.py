@@ -65,21 +65,65 @@ def fetch_supabase_records(supa_url, supa_key):
             offset += limit
     return records
 
+def _extract_js_object(content, var_name):
+    m = re.search(rf'(?:const|let|var)\s+{re.escape(var_name)}\s*=\s*\{{', content)
+    if not m:
+        return None
+    start = m.end() - 1
+    depth = 0
+    in_str = False
+    str_ch = ''
+    escaped = False
+    for i in range(start, len(content)):
+        ch = content[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == '\\':
+                escaped = True
+            elif ch == str_ch:
+                in_str = False
+        else:
+            if ch in ('"', "'"):
+                in_str = True
+                str_ch = ch
+            elif ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    try:
+                        return json.loads(content[start:i + 1])
+                    except Exception:
+                        return None
+    return None
+
 def load_case_urls():
     if not os.path.exists(CASE_URLS_PATH):
         return {}
     with open(CASE_URLS_PATH, 'r', encoding='utf-8') as f:
         content = f.read()
+    parsed = _extract_js_object(content, 'CASE_STATUS_URLS')
+    if isinstance(parsed, dict):
+        return parsed
     m = re.search(r'const CASE_STATUS_URLS = ({[\s\S]*?});', content)
     if not m:
         return {}
-    try:
-        return json.loads(m.group(1))
-    except Exception:
-        entries = re.findall(r'"([^"]+)":\s*"([^"]+)"', m.group(1))
-        return dict(entries)
+    entries = re.findall(r'"([^"]+)":\s*"([^"]+)"', m.group(1))
+    return dict(entries)
+
+def _extract_hidden_field(soup, field_id, html):
+    el = soup.find(id=field_id) if soup else None
+    if el and el.get('value') is not None:
+        return el.get('value')
+    m = re.search(rf'id="{re.escape(field_id)}"[^>]*value="([^"]*)"', html)
+    return m.group(1) if m else None
 
 def fetch_single_case_url(case_no, case_year, max_retries=3):
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        BeautifulSoup = None
     for attempt in range(max_retries):
         try:
             cj = http.cookiejar.CookieJar()
@@ -101,21 +145,22 @@ def fetch_single_case_url(case_no, case_year, max_retries=3):
                 time.sleep(0.5)
                 continue
                 
-            vs_match = re.search(r'id="__VIEWSTATE" value="([^"]+)"', html)
-            ev_match = re.search(r'id="__EVENTVALIDATION" value="([^"]+)"', html)
-            vsg_match = re.search(r'id="__VIEWSTATEGENERATOR" value="([^"]+)"', html)
+            soup = BeautifulSoup(html, "html.parser") if BeautifulSoup else None
+            vs_val = _extract_hidden_field(soup, "__VIEWSTATE", html)
+            ev_val = _extract_hidden_field(soup, "__EVENTVALIDATION", html)
+            vsg_val = _extract_hidden_field(soup, "__VIEWSTATEGENERATOR", html)
             
-            if not vs_match or not ev_match or not vsg_match:
+            if not vs_val or not ev_val or not vsg_val:
                 time.sleep(0.5)
                 continue
                 
             post_data = {
                 "__EVENTTARGET": "",
                 "__EVENTARGUMENT": "",
-                "__VIEWSTATE": vs_match.group(1),
-                "__VIEWSTATEGENERATOR": vsg_match.group(1),
+                "__VIEWSTATE": vs_val,
+                "__VIEWSTATEGENERATOR": vsg_val,
                 "__VIEWSTATEENCRYPTED": "",
-                "__EVENTVALIDATION": ev_match.group(1),
+                "__EVENTVALIDATION": ev_val,
                 "ctl00$txtSearch": "",
                 "ctl00$MainContent$ddlCTypeCivil": "1", # First Appeal
                 "ctl00$MainContent$txtCaseNoCivil": str(case_no),
@@ -153,7 +198,7 @@ def update_supabase_record(supa_url, supa_key, record_id, data_json):
         headers=headers,
         method='PATCH'
     )
-    with urllib.request.urlopen(req, context=CTX) as resp:
+    with urllib.request.urlopen(req, context=CTX, timeout=15) as resp:
         return resp.status in (200, 204)
 
 def save_case_urls(urls_dict):
@@ -179,20 +224,47 @@ const CASE_STATUS_URLS = {{
  * Returns the permanent Patna High Court direct Case Status URL for a given case.
  * Falls back to the main portal if the specific case status URL is not indexed.
  */
+function normalizeUrlTypeCode(caseType) {{
+  const s = String(caseType || '').trim().toUpperCase();
+  if (!s || s === 'FA' || s.includes('FIRST APPEAL')) return 'FA';
+  if (s === 'MA' || s.includes('MISC')) return 'MA';
+  if (s === 'SA' || s.includes('SECOND APPEAL')) return 'SA';
+  if (s === 'CA' || s.includes('CIVIL APPEAL')) return 'CA';
+  if (s.includes('REVIEW')) return 'C.R.';
+  if (s.includes('REVISION')) return 'CR';
+  return s.replace(/\\s+/g, '');
+}}
+
+function escUrlAttr(str) {{
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}}
+
 function getCaseStatusUrl(caseType, caseNo, caseYear) {{
   if (!caseNo) return "https://patnahighcourt.gov.in/";
-  const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA)\\/?/i, '').trim();
+  const code = normalizeUrlTypeCode(caseType);
+  const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA|C\\.R\\.|CR)[\\/\\s-]*/i, '').trim();
   const cleanYear = String(caseYear || '').trim();
-  const key = cleanYear ? `FA/${{cleanNo}}/${{cleanYear}}` : `FA/${{cleanNo}}`;
+  const primaryKey = cleanYear ? `${{code}}/${{cleanNo}}/${{cleanYear}}` : `${{code}}/${{cleanNo}}`;
+  const faFallbackKey = cleanYear ? `FA/${{cleanNo}}/${{cleanYear}}` : `FA/${{cleanNo}}`;
+  const candidates = primaryKey === faFallbackKey ? [primaryKey] : [primaryKey, faFallbackKey];
   
-  if (typeof CASE_STATUS_URLS !== 'undefined' && CASE_STATUS_URLS[key]) {{
-    return CASE_STATUS_URLS[key];
+  if (typeof CASE_STATUS_URLS !== 'undefined') {{
+    for (const k of candidates) {{
+      if (CASE_STATUS_URLS[k]) return CASE_STATUS_URLS[k];
+    }}
   }}
 
   // Check dynamic localStorage cache (populated from Supabase case_records or recent additions)
   try {{
     const dynUrls = JSON.parse(localStorage.getItem('phc_case_status_urls') || '{{}}');
-    if (dynUrls[key]) return dynUrls[key];
+    for (const k of candidates) {{
+      if (dynUrls[k]) return dynUrls[k];
+    }}
   }} catch(e) {{}}
 
   return "https://patnahighcourt.gov.in/";
@@ -202,10 +274,11 @@ function getCaseStatusUrl(caseType, caseNo, caseYear) {{
  * Registers a case status URL into both the runtime memory dictionary and local storage cache.
  */
 function registerCaseStatusUrl(caseType, caseNo, caseYear, url) {{
-  if (!caseNo || !url) return;
-  const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA)\\/?/i, '').trim();
+  if (!caseNo || !url || !/^https?:\\/\\//i.test(String(url).trim())) return;
+  const code = normalizeUrlTypeCode(caseType);
+  const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA|C\\.R\\.|CR)[\\/\\s-]*/i, '').trim();
   const cleanYear = String(caseYear || '').trim();
-  const key = cleanYear ? `FA/${{cleanNo}}/${{cleanYear}}` : `FA/${{cleanNo}}`;
+  const key = cleanYear ? `${{code}}/${{cleanNo}}/${{cleanYear}}` : `${{code}}/${{cleanNo}}`;
   if (typeof CASE_STATUS_URLS !== 'undefined') {{
     CASE_STATUS_URLS[key] = url;
   }}
@@ -220,14 +293,16 @@ function registerCaseStatusUrl(caseType, caseNo, caseYear, url) {{
  * Generates an HTML anchor tag that opens the official Case Status page in a new tab.
  */
 function getCaseStatusLinkHtml(caseType, caseNo, caseYear, label, extraClass) {{
-  const url = getCaseStatusUrl(caseType, caseNo, caseYear);
-  const text = label || `FA ${{caseNo}}/${{caseYear}}`;
+  const rawUrl = getCaseStatusUrl(caseType, caseNo, caseYear);
+  const url = /^https?:\\/\\//i.test(rawUrl) ? rawUrl : 'https://patnahighcourt.gov.in/';
+  const code = normalizeUrlTypeCode(caseType);
+  const text = label || `${{code}} ${{caseNo}}/${{caseYear}}`;
   const cls = extraClass || 'case-status-link';
   const isDirect = url.includes('/CaseStatus/');
   const title = isDirect 
     ? 'Open official Patna High Court Case Status in new tab' 
     : 'Open Patna High Court portal in new tab';
-  return `<a href="${{url}}" target="_blank" rel="noopener noreferrer" class="${{cls}}" title="${{title}}">${{text}} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.75em;margin-left:3px;"></i></a>`;
+  return `<a href="${{escUrlAttr(url)}}" target="_blank" rel="noopener noreferrer" class="${{escUrlAttr(cls)}}" title="${{escUrlAttr(title)}}">${{escUrlAttr(text)}} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.75em;margin-left:3px;"></i></a>`;
 }}
 
 // Global exposure
@@ -248,12 +323,8 @@ def sync_cases_db(records):
         return
     with open(CASES_DB_PATH, 'r', encoding='utf-8') as f:
         content = f.read()
-    m = re.search(r'const CASES_DB = ({[\s\S]*?});', content)
-    if not m:
-        return
-    try:
-        cases = json.loads(m.group(1))
-    except Exception:
+    cases = _extract_js_object(content, 'CASES_DB')
+    if not isinstance(cases, dict):
         return
     added = 0
     for r in records:
@@ -296,6 +367,7 @@ def main():
     print(f"Existing URLs in shared/case_urls.js: {len(known_urls)}")
 
     to_fetch = []
+    seen_fetch_keys = set()
     for r in records:
         c_type = 'FA' if (r.get('case_type') or 'First Appeal') == 'First Appeal' else r.get('case_type')
         if c_type != 'FA':
@@ -306,11 +378,13 @@ def main():
             continue
             
         key = f"FA/{c_no}/{c_year}"
-        data_json = r.get('data_json') or {}
+        raw_dj = r.get('data_json')
+        data_json = dict(raw_dj) if isinstance(raw_dj, dict) else {}
         has_url_in_dict = key in known_urls
 
         # Only process cases not yet registered in shared/case_urls.js
-        if not has_url_in_dict:
+        if not has_url_in_dict and key not in seen_fetch_keys:
+            seen_fetch_keys.add(key)
             to_fetch.append((key, c_no, c_year, r['id'], data_json))
 
     if not to_fetch:
@@ -335,7 +409,11 @@ def main():
     with ThreadPoolExecutor(max_workers=8) as executor:
         futures = {executor.submit(process_case, item): item for item in to_fetch}
         for fut in as_completed(futures):
-            key, r_id, d_json, url = fut.result()
+            try:
+                key, r_id, d_json, url = fut.result()
+            except Exception as e:
+                print(f"✗ Worker error: {e}")
+                continue
             if url:
                 success_count += 1
                 updated_dict[key] = url

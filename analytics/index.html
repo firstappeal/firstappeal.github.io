@@ -12,7 +12,7 @@
     body { font-family: var(--font-ui); }
   </style>
   <link rel="stylesheet" href="../shared/offline_icons.css">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div class="app-container">
@@ -141,17 +141,19 @@
 </div>
 
 <script>document.write('<script src="../file_tracking/assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
-<script src="../shared/db.js?v=10"></script>
+<script src="../shared/db.js?v=11"></script>
 <script src="../shared/cases_db.js?v=4"></script>
-<script src="../shared/case_urls.js?v=1"></script>
+<script src="../shared/case_urls.js?v=3"></script>
 <script>
   document.addEventListener('DOMContentLoaded', async () => {
      if (typeof CASES_DB !== 'undefined' && window.PortalDB) {
          try {
              const recentCases = await window.PortalDB.getRecentCaseRecords(1000);
+             const codeMap = { 'First Appeal': 'FA', 'Misc. Appeal': 'MA', 'Second Appeal': 'SA', 'Civil Appeal': 'CA', 'Civil Review': 'C.REV', 'Civil Revision': 'CR' };
              recentCases.forEach(c => {
                  if (c.case_no && c.case_year) {
-                     const key = `FA/${c.case_no}/${c.case_year}`;
+                     const code = codeMap[c.case_type] || (c.case_type && c.case_type.length <= 5 ? c.case_type.toUpperCase() : 'FA');
+                     const key = `${code}/${c.case_no}/${c.case_year}`;
                      if (!CASES_DB[key]) {
                          CASES_DB[key] = { appellant: c.appellant, respondent: c.respondent };
                      }
@@ -163,6 +165,6 @@
      }
   });
 </script>
-  <script src="script.js?v=3"></script>
+  <script src="script.js?v=4"></script>
 </body>
 </html>

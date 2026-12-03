@@ -28,6 +28,7 @@ import json
 import time
 import base64
 import argparse
+import tempfile
 from datetime import datetime, timedelta, timezone
 import urllib.parse
 
@@ -72,46 +73,100 @@ HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
 }
 
+def extract_js_json(text, var_name):
+    """Extract a JSON object or array assigned to `var_name` using balanced brackets/braces."""
+    m = re.search(rf'(?:const|let|var)\s+{re.escape(var_name)}\s*=\s*([{{\[])', text)
+    if not m:
+        return None
+    start = m.start(1)
+    open_ch = m.group(1)
+    close_ch = '}' if open_ch == '{' else ']'
+    depth = 0
+    in_str = False
+    str_ch = ''
+    escaped = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == '\\':
+                escaped = True
+            elif ch == str_ch:
+                in_str = False
+        else:
+            if ch in ('"', "'"):
+                in_str = True
+                str_ch = ch
+            elif ch == open_ch:
+                depth += 1
+            elif ch == close_ch:
+                depth -= 1
+                if depth == 0:
+                    try:
+                        return json.loads(text[start:i + 1])
+                    except Exception:
+                        return None
+    return None
+
+def atomic_write_text(path, content):
+    """Atomically write UTF-8 text via temp file + os.replace."""
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile('w', dir=parent, prefix='.tmp_', suffix='.tmp', delete=False, encoding='utf-8') as tf:
+            tmp_path = tf.name
+            tf.write(content)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except Exception:
+                pass
+        raise
+
+def atomic_write_json(path, obj, **dump_kwargs):
+    atomic_write_text(path, json.dumps(obj, **dump_kwargs))
+
 def load_case_urls():
     if not os.path.exists(CASE_URLS_PATH):
         return {}
     with open(CASE_URLS_PATH, 'r', encoding='utf-8') as f:
         content = f.read()
+    parsed = extract_js_json(content, 'CASE_STATUS_URLS')
+    if isinstance(parsed, dict):
+        return parsed
     m = re.search(r'const CASE_STATUS_URLS = ({[\s\S]*?});', content)
     if not m:
         return {}
-    try:
-        return json.loads(m.group(1))
-    except Exception:
-        entries = re.findall(r'"([^"]+)":\s*"([^"]+)"', m.group(1))
-        return dict(entries)
+    entries = re.findall(r'"([^"]+)":\s*"([^"]+)"', m.group(1))
+    return dict(entries)
 
 def load_cases_db():
     if not os.path.exists(CASES_DB_PATH):
         return {}
     with open(CASES_DB_PATH, 'r', encoding='utf-8') as f:
         content = f.read()
-    m = re.search(r'const CASES_DB = ({[\s\S]*?});', content)
-    if not m:
-        return {}
-    try:
-        return json.loads(m.group(1))
-    except Exception:
-        return {}
+    parsed = extract_js_json(content, 'CASES_DB')
+    return parsed if isinstance(parsed, dict) else {}
 
 def load_assistants_db():
     if not os.path.exists(ASSISTANTS_DB_PATH):
         return {}
     with open(ASSISTANTS_DB_PATH, 'r', encoding='utf-8') as f:
         content = f.read()
+    parsed = extract_js_json(content, 'ASSISTANTS_DB')
+    if isinstance(parsed, dict):
+        return parsed
     m = re.search(r'const ASSISTANTS_DB\s*=\s*({[\s\S]*?});', content)
     if not m:
         return {}
-    try:
-        return json.loads(m.group(1))
-    except Exception:
-        entries = re.findall(r'"([^"]+)":\s*"([^"]+)"', m.group(1))
-        return dict(entries)
+    entries = re.findall(r'"([^"]+)":\s*"([^"]+)"', m.group(1))
+    return dict(entries)
 
 def load_snapshots():
     if os.path.exists(SNAPSHOTS_PATH):
@@ -123,8 +178,7 @@ def load_snapshots():
     return {}
 
 def save_snapshots(snapshots):
-    with open(SNAPSHOTS_PATH, 'w', encoding='utf-8') as f:
-        json.dump(snapshots, f, ensure_ascii=False, separators=(',', ':'))
+    atomic_write_json(SNAPSHOTS_PATH, snapshots, ensure_ascii=False, separators=(',', ':'))
 
 def _get_supabase_config():
     """Return (base_url, headers) parsed from shared/db.js, or (None, None)."""
@@ -200,41 +254,40 @@ def fetch_supabase_extra_case_urls(existing_urls):
         pass
     return merged
 
-def filter_post_baseline_updates(updates):
-    """Ensure legacy pre-2026-12-01 seed records are scrubbed from updates store."""
+def filter_post_baseline_updates(updates, min_date=BASELINE_MIN_DATE):
+    """Ensure legacy pre-baseline seed records are scrubbed from updates store."""
     kept = []
     for u in (updates or []):
         uid = str(u.get("id") or "")
-        if uid.startswith("upd_fa227_1966_") and str(u.get("detected_at") or "") < BASELINE_MIN_DATE:
+        if min_date and uid.startswith("upd_fa227_1966_") and str(u.get("detected_at") or "") < min_date:
             continue
         det = str(u.get("detected_at") or "")
-        if det and det < BASELINE_MIN_DATE:
+        if min_date and det and det < min_date:
             continue
         kept.append(u)
     return kept
 
-def load_existing_updates():
+def load_existing_updates(min_date=BASELINE_MIN_DATE):
     if os.path.exists(OUTPUT_JS_PATH):
         try:
             with open(OUTPUT_JS_PATH, 'r', encoding='utf-8') as f:
                 text = f.read()
-            m = re.search(r'const CASE_UPDATES_DATA = (\[[\s\S]*?\]);', text)
-            if m:
-                return filter_post_baseline_updates(json.loads(m.group(1)))
+            parsed = extract_js_json(text, 'CASE_UPDATES_DATA')
+            if isinstance(parsed, list):
+                return filter_post_baseline_updates(parsed, min_date=min_date)
         except Exception:
             pass
     if os.path.exists(PROGRESS_PATH):
         try:
             with open(PROGRESS_PATH, 'r', encoding='utf-8') as f:
-                return filter_post_baseline_updates(json.load(f))
+                return filter_post_baseline_updates(json.load(f), min_date=min_date)
         except Exception:
             pass
     return []
 
-def save_updates(updates, meta=None):
-    updates = filter_post_baseline_updates(updates)
-    with open(PROGRESS_PATH, 'w', encoding='utf-8') as f:
-        json.dump(updates, f, indent=2, ensure_ascii=False)
+def save_updates(updates, meta=None, min_date=BASELINE_MIN_DATE):
+    updates = filter_post_baseline_updates(updates, min_date=min_date)
+    atomic_write_json(PROGRESS_PATH, updates, indent=2, ensure_ascii=False)
 
     if meta is None:
         now_ist = datetime.now(IST)
@@ -269,8 +322,7 @@ if (typeof module !== 'undefined' && module.exports) {{
   module.exports = {{ CASE_UPDATES_META, CASE_UPDATES_DATA }};
 }}
 """
-    with open(OUTPUT_JS_PATH, 'w', encoding='utf-8') as f:
-        f.write(js_content)
+    atomic_write_text(OUTPUT_JS_PATH, js_content)
 
 def prune_completed_compliances(shared_compliances_path=COMPLIANCES_JS_PATH):
     """
@@ -278,7 +330,7 @@ def prune_completed_compliances(shared_compliances_path=COMPLIANCES_JS_PATH):
     Prunes compliance records marked 'complied' > 15 days ago both in remote Supabase
     (compliances / notice_forms partition) and in court_portal/shared/compliances_data.js.
     """
-    now = datetime.now()
+    now = datetime.now(IST).replace(tzinfo=None)
     cutoff_days = 15
     pruned_count = 0
 
@@ -313,10 +365,9 @@ def prune_completed_compliances(shared_compliances_path=COMPLIANCES_JS_PATH):
     try:
         with open(shared_compliances_path, 'r', encoding='utf-8') as f:
             content = f.read()
-        m = re.search(r'const COMPLIANCES_DATA = (\[[\s\S]*?\]);', content)
-        if not m:
+        records = extract_js_json(content, 'COMPLIANCES_DATA')
+        if not isinstance(records, list):
             return pruned_count
-        records = json.loads(m.group(1))
     except Exception as e:
         print(f"Warning: could not parse compliances_data.js: {e}")
         return pruned_count
@@ -348,8 +399,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = { COMPLIANCES_DATA };
 }
 """
-        with open(shared_compliances_path, 'w', encoding='utf-8') as f:
-            f.write(header + json.dumps(kept, indent=2, ensure_ascii=False) + footer)
+        atomic_write_text(shared_compliances_path, header + json.dumps(kept, indent=2, ensure_ascii=False) + footer)
 
     if pruned_count > 0:
         print(f"[Remote Compliance Maintenance] Pruned {pruned_count} completed order(s) older than 15 days.")
@@ -358,7 +408,7 @@ if (typeof module !== 'undefined' && module.exports) {
     return pruned_count
 
 def parse_date_dmy(raw):
-    """Parses date string like '28-Oct-2026', '03-11-2026', '28/10/2026' into YYYY-MM-DD"""
+    """Parses date string like '28-Oct-2026', '03-11-2026', '28/10/2026' into YYYY-MM-DD."""
     if not raw:
         return ""
     raw = raw.strip()
@@ -366,25 +416,32 @@ def parse_date_dmy(raw):
         'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
         'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12
     }
+
+    def valid_ymd(y, m, d):
+        try:
+            datetime(y, m, d)
+            return f"{y:04d}-{m:02d}-{d:02d}"
+        except ValueError:
+            return raw
+
     # 28-Oct-2026 or 28-October-2026
     m = re.match(r'^(\d{1,2})[-/ ]([A-Za-z]+)[-/ ](\d{4})$', raw)
     if m:
         day, mon_str, year = int(m.group(1)), m.group(2)[:3].lower(), int(m.group(3))
         if mon_str in month_names:
-            return f"{year:04d}-{month_names[mon_str]:02d}-{day:02d}"
-    
+            return valid_ymd(year, month_names[mon_str], day)
+
     # 28-10-2026 or 28/10/2026
     m = re.match(r'^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$', raw)
     if m:
         d, mon, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if 1 <= mon <= 12 and 1 <= d <= 31:
-            return f"{y:04d}-{mon:02d}-{d:02d}"
-    
+        return valid_ymd(y, mon, d)
+
     # YYYY-MM-DD
     m = re.match(r'^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$', raw)
     if m:
-        return f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
-    
+        return valid_ymd(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
     return raw
 
 def clean_ws(val):
@@ -576,7 +633,7 @@ def parse_status_page(html_text):
                 txts = [clean_ws(td.get_text()) for td in tds]
                 if not is_no_record_text(txts[0]):
                     btn = tr.find('input', type='submit')
-                    btn_name = btn['name'] if btn else ""
+                    btn_name = btn.get('name', '') if btn else ""
                     ord_dt = parse_date_dmy(txts[4]) if len(txts) > 4 else ""
                     orders.append({
                         "order_number": txts[0],
@@ -597,7 +654,7 @@ def parse_status_page(html_text):
                 txts = [clean_ws(td.get_text()) for td in tds]
                 if not is_no_record_text(txts[0]):
                     btn = tr.find('input', type='submit')
-                    btn_name = btn['name'] if btn else ""
+                    btn_name = btn.get('name', '') if btn else ""
                     jdg_dt = ""
                     for col_val in txts[1:]:
                         parsed = parse_date_dmy(col_val)
@@ -740,20 +797,34 @@ def load_priority_case_keys(existing_updates):
     for u in (existing_updates or []):
         add_key(u.get('case_key'))
 
+    def map_comp_type(raw_type):
+        t = str(raw_type or '').strip().upper()
+        if not t or 'FIRST APPEAL' in t or t == 'FA':
+            return 'FA'
+        if 'MISC' in t or t == 'MA':
+            return 'MA'
+        if 'SECOND' in t or t == 'SA':
+            return 'SA'
+        if 'CIVIL APPEAL' in t or t == 'CA':
+            return 'CA'
+        return 'FA'
+
     # 2. Active remote compliances (Supabase + compliances_data.js)
     remote_recs, _ = _fetch_remote_compliances()
     for c, _, _ in remote_recs:
         if c.get('status') != 'complied' and c.get('case_no') and c.get('case_year'):
-            add_key(f"{c['case_no']}/{c['case_year']}")
+            tcode = map_comp_type(c.get('case_type'))
+            add_key(f"{tcode}/{c['case_no']}/{c['case_year']}")
 
     if os.path.exists(COMPLIANCES_JS_PATH):
         try:
             content = open(COMPLIANCES_JS_PATH, 'r', encoding='utf-8').read()
-            m = re.search(r'const COMPLIANCES_DATA = (\[[\s\S]*?\]);', content)
-            if m:
-                for c in json.loads(m.group(1)):
+            parsed_comp = extract_js_json(content, 'COMPLIANCES_DATA')
+            if isinstance(parsed_comp, list):
+                for c in parsed_comp:
                     if c.get('status') != 'complied' and c.get('case_no') and c.get('case_year'):
-                        add_key(f"{c['case_no']}/{c['case_year']}")
+                        tcode = map_comp_type(c.get('case_type'))
+                        add_key(f"{tcode}/{c['case_no']}/{c['case_year']}")
         except Exception:
             pass
 
@@ -1060,10 +1131,11 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
     documents, ao_filings, orders, judgments, proceedings, form_tokens = parse_status_page(html_text)
 
     # Guard against soft-error/maintenance/session-expired 200 HTML wiping existing snapshots
+    low_html = html_text.lower()
     has_status_markers = (
         bool(documents or ao_filings or orders or judgments or proceedings)
         or ('ctl00_MainContent_' in html_text)
-        or ('patna high court' in html_text.lower() and ('case status' in html_text.lower() or 'petitioner' in html_text.lower()))
+        or ('patna high court' in low_html and ('case status' in low_html or 'gvorders' in low_html or 'gvcd' in low_html))
     )
     if not has_status_markers:
         print(f"  [Skip Snapshot] Unrecognized or soft-error status page for {case_key}")
@@ -1163,11 +1235,12 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
 
     # 3. Check New Orders
     failed_order_keys = set()
-    for ord_item in orders:
+    for ord_idx, ord_item in enumerate(orders):
         if ord_item["key"] not in known_ord_keys and should_emit_item(ord_item.get("order_date")):
             print(f"  [Order Detected]: {case_key} Order No. {ord_item['order_number']} dt. {ord_item['order_date']}")
-            safe_ord_no = re.sub(r'[^A-Za-z0-9._-]', '_', str(ord_item['order_number'] or '1'))
-            pdf_fname = f"{case_code}_{case_no}_{case_year}_Order_{safe_ord_no}.pdf"
+            safe_ord_no = re.sub(r'[^A-Za-z0-9._-]', '_', str(ord_item['order_number'] or f'r{ord_idx + 1}'))
+            safe_ord_dt = re.sub(r'[^0-9A-Za-z_-]', '', str(ord_item.get('order_date') or ''))
+            pdf_fname = f"{case_code}_{case_no}_{case_year}_Order_{safe_ord_no}_{safe_ord_dt or ord_idx + 1}.pdf"
             pdf_path = os.path.join(PDF_DIR, pdf_fname)
             
             extracted_text = ""
@@ -1182,7 +1255,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
 
             analysis = analyze_order_with_gemini(extracted_text, ord_item['order_date'], api_key, pdf_path=pdf_path if has_pdf else None)
             
-            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_ord{safe_ord_no}"
+            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_ord{safe_ord_no}_{safe_ord_dt or ord_idx + 1}"
             title = f"New Court Order Passed (Order No. {ord_item['order_number']})"
             details = f"Order No: {ord_item['order_number']}, Date: {ord_item['order_date']}, Case: {case_key}"
             
@@ -1216,10 +1289,13 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
 
     # 4. Check New Judgments
     failed_jdg_keys = set()
-    for jdg in judgments:
+    order_fallback_pet = next((o.get('petitioner', '') for o in orders if o.get('petitioner')), '')
+    order_fallback_res = next((o.get('respondent', '') for o in orders if o.get('respondent')), '')
+    for jdg_idx, jdg in enumerate(judgments):
         if jdg["key"] not in known_jdg_keys and should_emit_item(jdg.get("judgment_date")):
-            safe_jdg_no = re.sub(r'[^A-Za-z0-9._-]', '_', str(jdg['judgment_number'] or '1'))
-            pdf_fname = f"{case_code}_{case_no}_{case_year}_Judgment_{safe_jdg_no}.pdf"
+            safe_jdg_no = re.sub(r'[^A-Za-z0-9._-]', '_', str(jdg['judgment_number'] or f'r{jdg_idx + 1}'))
+            safe_jdg_dt = re.sub(r'[^0-9A-Za-z_-]', '', str(jdg.get('judgment_date') or ''))
+            pdf_fname = f"{case_code}_{case_no}_{case_year}_Judgment_{safe_jdg_no}_{safe_jdg_dt or jdg_idx + 1}.pdf"
             pdf_path = os.path.join(PDF_DIR, pdf_fname)
             extracted_text = ""
             if not os.path.exists(pdf_path) and jdg.get("button_name"):
@@ -1232,7 +1308,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
 
             analysis = analyze_order_with_gemini(extracted_text, jdg['judgment_date'], api_key, pdf_path=pdf_path if has_pdf else None)
 
-            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_jdg{safe_jdg_no}"
+            upd_id = f"upd_{case_code.lower()}{case_no}_{case_year}_jdg{safe_jdg_no}_{safe_jdg_dt or jdg_idx + 1}"
             new_updates.append({
                 "id": upd_id,
                 "case_type": case_type,
@@ -1241,8 +1317,8 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
                 "case_year": case_year,
                 "case_key": case_key,
                 "dealing_assistant": da_name,
-                "appellant": appellant,
-                "respondent": respondent,
+                "appellant": appellant or order_fallback_pet,
+                "respondent": respondent or order_fallback_res,
                 "update_type": "judgment",
                 "title": f"New Judgment Passed ({jdg['judgment_number']})",
                 "judgment_number": jdg['judgment_number'],
@@ -1303,7 +1379,7 @@ def main():
     cases_db = load_cases_db()
     assistants_db = load_assistants_db()
     snapshots = load_snapshots()
-    existing_updates = load_existing_updates()
+    existing_updates = load_existing_updates(min_date=args.min_date)
     updates_map = {u["id"]: u for u in existing_updates}
 
     for upd in existing_updates:
@@ -1346,7 +1422,7 @@ def main():
         priority_set = set(priority_keys)
         rest_keys = sorted(
             [k for k in case_urls.keys() if k not in priority_set],
-            key=lambda k: snapshots.get(k, {}).get("last_scanned_at", "1970-01-01")
+            key=lambda k: (snapshots.get(k) or {}).get("last_scanned_at") or "1970-01-01"
         )
         ordered_keys = priority_keys + rest_keys
         selected_keys = ordered_keys if args.all else ordered_keys[:args.limit]
@@ -1431,7 +1507,7 @@ def main():
 
                 if completed_count % save_every == 0:
                     save_snapshots(snapshots)
-                    save_updates(existing_updates[:300])
+                    save_updates(existing_updates[:300], min_date=args.min_date)
 
     existing_updates = existing_updates[:300]
     duration_sec = round(time.time() - run_start_ts, 1)
@@ -1449,7 +1525,7 @@ def main():
         "status": "completed"
     }
     save_snapshots(snapshots)
-    save_updates(existing_updates, meta=meta)
+    save_updates(existing_updates, meta=meta, min_date=args.min_date)
     prune_completed_compliances()
     print(f"\nDone in {duration_sec}s! Scanned: {success_count}/{len(cases_to_scan)}. Snapshots stored: {len(snapshots)}. Added {total_new} new update(s). Errors: {error_count}.")
 

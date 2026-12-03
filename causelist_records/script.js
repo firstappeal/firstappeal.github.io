@@ -44,10 +44,10 @@ let allScrapedLists = [];
 let selectedDateStr = null; // YYYY-MM-DD
 
 const MONTH_MAP = {
-    "Jan":0,"Feb":1,"Mar":2,"Apr":3,"May":4,"Jun":5,
-    "Jul":6,"Aug":7,"Sep":8,"Oct":9,"Nov":10,"Dec":11,
-    "January":0,"February":1,"March":2,"April":3,"May":4,"June":5,
-    "July":6,"August":7,"September":8,"October":9,"November":10,"December":11
+    jan:0, feb:1, mar:2, apr:3, may:4, jun:5,
+    jul:6, aug:7, sep:8, oct:9, nov:10, dec:11,
+    january:0, february:1, march:2, april:3, may:4, june:5,
+    july:6, august:7, september:8, october:9, november:10, december:11
 };
 
 function normalizeDateStr(raw) {
@@ -55,24 +55,24 @@ function normalizeDateStr(raw) {
     const s = raw.trim();
 
     // Format: YYYY-MM-DD
-    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (m) {
-        return `${m[1]}-${m[2]}-${m[3]}`;
+        return `${m[1]}-${String(parseInt(m[2], 10)).padStart(2, '0')}-${String(parseInt(m[3], 10)).padStart(2, '0')}`;
     }
 
     // Format: DD-Mon-YYYY  e.g. "03-Sep-2026"
-    m = s.match(/^(\d{1,2})-([A-Za-z]+)-(\d{4})$/);
+    m = s.match(/^(\d{1,2})[-/\s]([A-Za-z]+)[-/\s](\d{4})$/);
     if (m) {
         const day = parseInt(m[1], 10);
-        const mon = MONTH_MAP[m[2]];
+        const mon = MONTH_MAP[m[2].toLowerCase()];
         const yr  = parseInt(m[3], 10);
         if (mon !== undefined) {
             return `${yr}-${String(mon+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
         }
     }
 
-    // Format: DD-MM-YYYY  e.g. "03-09-2026"
-    m = s.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    // Format: DD-MM-YYYY or D/M/YYYY or DD.MM.YYYY
+    m = s.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/);
     if (m) {
         const day = parseInt(m[1], 10);
         const mon = parseInt(m[2], 10) - 1;
@@ -86,7 +86,7 @@ function normalizeDateStr(raw) {
     m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)[,\s]+(\d{4})\b/);
     if (m) {
         const day = parseInt(m[1], 10);
-        const mon = MONTH_MAP[m[2]];
+        const mon = MONTH_MAP[m[2].toLowerCase()];
         const yr  = parseInt(m[3], 10);
         if (mon !== undefined && yr > 2000) {
             return `${yr}-${String(mon+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
@@ -120,11 +120,27 @@ function renderTable() {
 
     const searchInput = document.getElementById('caseSearch');
     const searchQuery = searchInput ? searchInput.value.trim().toLowerCase() : '';
+    const normSearch = searchQuery.replace(/\s+/g, '/');
+    const clearDateBtn = document.getElementById('clearDateFilterBtn');
+    const subtitleEl = document.getElementById('recordSubtitle');
+    if (clearDateBtn) clearDateBtn.style.display = selectedDateStr ? 'inline-flex' : 'none';
+    if (subtitleEl) {
+        subtitleEl.textContent = selectedDateStr
+            ? `Showing records for ${selectedDateStr}${searchQuery ? ` matching "${searchQuery}"` : ''}.`
+            : (searchQuery
+                ? `Searching across all days for "${searchQuery}".`
+                : 'Detailed list of all FA cases printed in the last 30 days.');
+    }
 
     if (searchQuery) {
-        allScrapedLists.forEach(list => {
+        const scopeLists = selectedDateStr
+            ? allScrapedLists.filter(l => l._normalizedDate === selectedDateStr)
+            : [...allScrapedLists].sort((a, b) => String(b._normalizedDate || '').localeCompare(String(a._normalizedDate || '')));
+        scopeLists.forEach(list => {
             (list.cases || []).forEach(c => {
-                if (c.case_no && c.case_no.toLowerCase().includes(searchQuery)) {
+                const cNoStr = String(c.case_no || '').toLowerCase();
+                const cCompact = cNoStr.replace(/\s+/g, '/');
+                if (cNoStr && (cNoStr.includes(searchQuery) || cCompact.includes(normSearch))) {
                     hasCases = true;
                     const da = (c.dealing_assistant || '').trim() || getDaForCase(c.case_no, c.case_year);
                     const statusUrl = typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', c.case_no, c.case_year) : 'https://patnahighcourt.gov.in/';
@@ -142,7 +158,7 @@ function renderTable() {
             });
         });
         if (!hasCases) {
-            html = `<tr><td colspan="4" style="text-align:center;color:#94a3b8;">No matching cases found for "${esc(searchQuery)}".</td></tr>`;
+            html = `<tr><td colspan="4" style="text-align:center;color:#94a3b8;">No matching cases found for "${esc(searchQuery)}"${selectedDateStr ? ` on ${esc(selectedDateStr)}` : ''}.</td></tr>`;
         }
         recordsTbody.innerHTML = html;
         return;
@@ -299,5 +315,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const searchInput = document.getElementById('caseSearch');
     if (searchInput) {
         searchInput.addEventListener('input', renderTable);
+    }
+    const clearDateBtn = document.getElementById('clearDateFilterBtn');
+    if (clearDateBtn) {
+        clearDateBtn.addEventListener('click', () => {
+            selectedDateStr = null;
+            renderTimeline();
+            renderTable();
+        });
     }
 });

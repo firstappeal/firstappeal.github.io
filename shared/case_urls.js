@@ -5788,20 +5788,47 @@ const CASE_STATUS_URLS = {
  * Returns the permanent Patna High Court direct Case Status URL for a given case.
  * Falls back to the main portal if the specific case status URL is not indexed.
  */
+function normalizeUrlTypeCode(caseType) {
+  const s = String(caseType || '').trim().toUpperCase();
+  if (!s || s === 'FA' || s.includes('FIRST APPEAL')) return 'FA';
+  if (s === 'MA' || s.includes('MISC')) return 'MA';
+  if (s === 'SA' || s.includes('SECOND APPEAL')) return 'SA';
+  if (s === 'CA' || s.includes('CIVIL APPEAL')) return 'CA';
+  if (s.includes('REVIEW')) return 'C.R.';
+  if (s.includes('REVISION')) return 'CR';
+  return s.replace(/\s+/g, '');
+}
+
+function escUrlAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function getCaseStatusUrl(caseType, caseNo, caseYear) {
   if (!caseNo) return "https://patnahighcourt.gov.in/";
-  const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+  const code = normalizeUrlTypeCode(caseType);
+  const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA|C\.R\.|CR)[\/\s-]*/i, '').trim();
   const cleanYear = String(caseYear || '').trim();
-  const key = cleanYear ? `FA/${cleanNo}/${cleanYear}` : `FA/${cleanNo}`;
-  
-  if (typeof CASE_STATUS_URLS !== 'undefined' && CASE_STATUS_URLS[key]) {
-    return CASE_STATUS_URLS[key];
+  const primaryKey = cleanYear ? `${code}/${cleanNo}/${cleanYear}` : `${code}/${cleanNo}`;
+  const faFallbackKey = cleanYear ? `FA/${cleanNo}/${cleanYear}` : `FA/${cleanNo}`;
+  const candidates = primaryKey === faFallbackKey ? [primaryKey] : [primaryKey, faFallbackKey];
+
+  if (typeof CASE_STATUS_URLS !== 'undefined') {
+    for (const k of candidates) {
+      if (CASE_STATUS_URLS[k]) return CASE_STATUS_URLS[k];
+    }
   }
 
   // Check dynamic localStorage cache (populated from Supabase case_records or recent additions)
   try {
     const dynUrls = JSON.parse(localStorage.getItem('phc_case_status_urls') || '{}');
-    if (dynUrls[key]) return dynUrls[key];
+    for (const k of candidates) {
+      if (dynUrls[k]) return dynUrls[k];
+    }
   } catch(e) {}
 
   return "https://patnahighcourt.gov.in/";
@@ -5811,10 +5838,11 @@ function getCaseStatusUrl(caseType, caseNo, caseYear) {
  * Registers a case status URL into both the runtime memory dictionary and local storage cache.
  */
 function registerCaseStatusUrl(caseType, caseNo, caseYear, url) {
-  if (!caseNo || !url) return;
-  const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+  if (!caseNo || !url || !/^https?:\/\//i.test(String(url).trim())) return;
+  const code = normalizeUrlTypeCode(caseType);
+  const cleanNo = String(caseNo).replace(/^(FA|MA|SA|CA|C\.R\.|CR)[\/\s-]*/i, '').trim();
   const cleanYear = String(caseYear || '').trim();
-  const key = cleanYear ? `FA/${cleanNo}/${cleanYear}` : `FA/${cleanNo}`;
+  const key = cleanYear ? `${code}/${cleanNo}/${cleanYear}` : `${code}/${cleanNo}`;
   if (typeof CASE_STATUS_URLS !== 'undefined') {
     CASE_STATUS_URLS[key] = url;
   }
@@ -5829,14 +5857,16 @@ function registerCaseStatusUrl(caseType, caseNo, caseYear, url) {
  * Generates an HTML anchor tag that opens the official Case Status page in a new tab.
  */
 function getCaseStatusLinkHtml(caseType, caseNo, caseYear, label, extraClass) {
-  const url = getCaseStatusUrl(caseType, caseNo, caseYear);
-  const text = label || `FA ${caseNo}/${caseYear}`;
+  const rawUrl = getCaseStatusUrl(caseType, caseNo, caseYear);
+  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://patnahighcourt.gov.in/';
+  const code = normalizeUrlTypeCode(caseType);
+  const text = label || `${code} ${caseNo}/${caseYear}`;
   const cls = extraClass || 'case-status-link';
   const isDirect = url.includes('/CaseStatus/');
-  const title = isDirect 
-    ? 'Open official Patna High Court Case Status in new tab' 
+  const title = isDirect
+    ? 'Open official Patna High Court Case Status in new tab'
     : 'Open Patna High Court portal in new tab';
-  return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="${cls}" title="${title}">${text} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.75em;margin-left:3px;"></i></a>`;
+  return `<a href="${escUrlAttr(url)}" target="_blank" rel="noopener noreferrer" class="${escUrlAttr(cls)}" title="${escUrlAttr(title)}">${escUrlAttr(text)} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.75em;margin-left:3px;"></i></a>`;
 }
 
 // Global exposure

@@ -231,16 +231,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  function getLocalYmd(dateObj = new Date()) {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    if (isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
   function formatDisplayDate(dateStr) {
     if (!dateStr) return '—';
     try {
-      const parts = dateStr.split('-');
-      if (parts.length === 3) {
-        const d = new Date(parts[0], parts[1] - 1, parts[2]);
-        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const cleanDate = String(dateStr).split('T')[0].trim();
+      const parts = cleanDate.split('-');
+      if (parts.length === 3 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1]) && /^\d+$/.test(parts[2])) {
+        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        if (!isNaN(d.getTime())) {
+          return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        }
       }
     } catch (e) {}
-    return dateStr;
+    return esc(dateStr);
   }
 
   function parseDateDmyToIso(raw) {
@@ -369,11 +381,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       const nVal = /^\d+$/.test(rawN) ? parseInt(rawN, 10) : numMap[rawN];
       const baseStr = orderDateStr || meta.orderDate;
       if (nVal && baseStr) {
-        const base = new Date(`${baseStr}T00:00:00`);
+        const baseClean = String(baseStr).split('T')[0].trim();
+        const bm = baseClean.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+        const base = bm ? new Date(Number(bm[1]), Number(bm[2]) - 1, Number(bm[3])) : new Date(`${baseClean}T00:00:00`);
         if (!isNaN(base.getTime())) {
-          const days = unit.startsWith('week') ? nVal * 7 : (unit.startsWith('month') ? nVal * 30 : nVal);
-          const comp = new Date(base.getTime() + days * 86400000);
-          const iso = comp.toISOString().split('T')[0];
+          const comp = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+          if (unit.startsWith('month')) comp.setMonth(comp.getMonth() + nVal);
+          else if (unit.startsWith('week')) comp.setDate(comp.getDate() + nVal * 7);
+          else comp.setDate(comp.getDate() + nVal);
+          const iso = getLocalYmd(comp);
           if (!deadlineDate) deadlineDate = iso;
           hasDirections = true;
           dirParts.push(`Compliance directed within ${rawN} ${unit} (by ${formatDisplayDate(iso)}).`);
@@ -432,7 +448,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
   }
 
-  async function renderPdfPagesAsBase64(arrayBuffer, maxPages = 3) {
+  async function renderPdfPagesAsBase64(arrayBuffer, maxPages = 6) {
     const lib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
     if (!lib) return [];
     if (!lib.GlobalWorkerOptions.workerSrc) {
@@ -471,7 +487,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return res;
       }
 
-      const imageB64List = await renderPdfPagesAsBase64(pdfArrayBuffer, 3);
+      const imageB64List = await renderPdfPagesAsBase64(pdfArrayBuffer, 6);
       if (imageB64List.length > 0) {
         const ocrPrompt = `You are a specialized legal clerk at the Patna High Court reading a scanned court order image.
 Order Date: ${orderDateStr || meta.orderDate || 'Unknown'}
@@ -523,6 +539,9 @@ Read all printed or handwritten text in the attached page image(s) carefully and
             console.warn(`Gemini Vision OCR ${model} error:`, e);
           }
         }
+        showToast('Gemini Vision OCR failed for scanned PDF — could not extract text automatically.', 'warning');
+      } else {
+        showToast('Could not render PDF pages for scanned OCR.', 'warning');
       }
       return parsePatnaOrderHeuristic(text || '', orderDateStr);
     }
@@ -677,7 +696,9 @@ Output JSON ONLY:`;
           (!c.case_type || !upd.case_type || c.case_type === upd.case_type) &&
           String(c.case_no) === String(upd.case_no) &&
           String(c.case_year) === String(upd.case_year) &&
-          (c.source_update_id === upd.id || c.order_date === upd.order_date)
+          (c.source_update_id
+            ? String(c.source_update_id) === String(upd.id)
+            : (upd.order_date && c.order_date === upd.order_date))
         );
         if (matchedComp) {
           upd.status = 'registered_in_compliance';
@@ -1011,7 +1032,7 @@ Output JSON ONLY:`;
       ? `Auto-resolved dealing assistant for Case No. ${upd.case_no}/${upd.case_year}`
       : 'Not assigned in register. Please specify.';
 
-    assentOrderDate.value = ordDate || new Date().toISOString().split('T')[0];
+    assentOrderDate.value = ordDate || getLocalYmd();
     assentDeadline.value = upd.deadline_date || '';
     assentDirections.value = upd.directions || upd.gemini_summary || upd.details || '';
 
@@ -1059,6 +1080,13 @@ Output JSON ONLY:`;
       return;
     }
 
+    if ((upd && upd.status === 'registered_in_compliance') ||
+        existingCompliances.some(c => c.source_update_id && String(c.source_update_id) === String(updateId))) {
+      showToast('This court order is already registered in Compliance Module.', 'info');
+      closeAssentModal();
+      return;
+    }
+
     const payload = {
       case_no: assentCaseNo.value.trim(),
       case_year: assentCaseYear.value.trim(),
@@ -1077,6 +1105,13 @@ Output JSON ONLY:`;
       status: 'pending'
     };
 
+    const confirmBtn = document.getElementById('confirmAssentBtn');
+    const origConfirmHtml = confirmBtn ? confirmBtn.innerHTML : '';
+    if (confirmBtn) {
+      confirmBtn.disabled = true;
+      confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Registering…';
+    }
+
     try {
       let createdComp = null;
       if (window.PortalDB && typeof window.PortalDB.registerComplianceFromUpdate === 'function') {
@@ -1087,6 +1122,9 @@ Output JSON ONLY:`;
           await window.PortalDB.updateCaseUpdateStatus(updateId, 'registered_in_compliance', createdComp.id);
         }
       }
+
+      if (createdComp) existingCompliances.push(createdComp);
+      else existingCompliances.push({ ...payload, id: `comp_${Date.now()}` });
 
       if (upd) {
         upd.status = 'registered_in_compliance';
@@ -1102,6 +1140,11 @@ Output JSON ONLY:`;
     } catch (err) {
       console.error('Failed to register in compliance module:', err);
       alert(`Error saving compliance order: ${err.message}`);
+    } finally {
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = origConfirmHtml;
+      }
     }
   });
 
@@ -1110,9 +1153,10 @@ Output JSON ONLY:`;
     activePdfUpdate = upd;
     pdfViewerTitle.textContent = title || 'Court Order PDF';
     pdfViewerSubtitle.textContent = `${upd.case_key} • Order No. ${upd.order_number || upd.judgment_number || ''} dt. ${formatDisplayDate(upd.order_date || upd.judgment_date)}`;
-    pdfViewerMeta.textContent = `File: ${pdfFilename} • Bench: ${upd.coram || 'Patna High Court'}`;
+    const encodedPdfUrl = `orders_pdf/${encodeURIComponent(pdfFilename)}`;
+    pdfViewerMeta.innerHTML = `File: ${esc(pdfFilename)} • Bench: ${esc(upd.coram || 'Patna High Court')} &nbsp;<a href="${esc(encodedPdfUrl)}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:underline;">Open PDF in new tab</a>`;
 
-    pdfViewerFrame.src = `orders_pdf/${pdfFilename}`;
+    pdfViewerFrame.src = encodedPdfUrl;
     if (pdfAnalyzeAiBtn) {
       pdfAnalyzeAiBtn.style.display = upd && upd.pdf_filename ? 'inline-flex' : 'none';
     }
@@ -1208,7 +1252,7 @@ Output JSON ONLY:`;
         }
 
         const ordNo = (aiOrderNoInput.value || meta.orderNo || '1').trim();
-        const ordDate = aiOrderDateInput.value || meta.orderDate || new Date().toISOString().split('T')[0];
+        const ordDate = aiOrderDateInput.value || meta.orderDate || getLocalYmd();
         if (!aiCaseKeyInput.value && caseKey !== 'FA/Unknown') aiCaseKeyInput.value = caseKey;
         if (!aiOrderNoInput.value && ordNo) aiOrderNoInput.value = ordNo;
         if (!aiOrderDateInput.value && ordDate) aiOrderDateInput.value = ordDate;
@@ -1216,15 +1260,16 @@ Output JSON ONLY:`;
         const analysis = await analyzeOrderTextInBrowser(text, ordDate, buf);
         const effCaseKey = (caseKey !== 'FA/Unknown' ? caseKey : (analysis.case_key || caseKey));
         const parties = resolveParties(effCaseKey);
-        const effMatch = effCaseKey.match(/^(FA|MA|SA)\/(\d+)\/(\d{4})$/);
+        const effMatch = effCaseKey.match(/^(FA|MA|SA|CA)\/(\d+)\/(\d{4})$/i);
+        const effCode = effMatch ? effMatch[1].toUpperCase() : caseCode;
         const finalNo = caseNo || (effMatch ? effMatch[2] : '');
         const finalYear = caseYear || (effMatch ? effMatch[3] : '');
         const daName = resolveAssistant(finalNo, finalYear);
 
         lastAiUploadedUpdate = {
           id: `upd_local_${Date.now()}`,
-          case_type: caseCode === 'MA' ? 'Misc. Appeal' : (caseCode === 'SA' ? 'Second Appeal' : 'First Appeal'),
-          case_code: caseCode,
+          case_type: effCode === 'MA' ? 'Misc. Appeal' : (effCode === 'SA' ? 'Second Appeal' : (effCode === 'CA' ? 'Civil Appeal' : 'First Appeal')),
+          case_code: effCode,
           case_no: finalNo,
           case_year: finalYear,
           case_key: effCaseKey,
@@ -1281,8 +1326,13 @@ Output JSON ONLY:`;
   async function saveUploadedOrderToFeed() {
     if (!lastAiUploadedUpdate) return null;
     if (!allUpdates.some(u => u.id === lastAiUploadedUpdate.id)) {
-      if (window.PortalDB && typeof window.PortalDB.insertCaseUpdate === 'function') {
-        await window.PortalDB.insertCaseUpdate(lastAiUploadedUpdate);
+      try {
+        if (window.PortalDB && typeof window.PortalDB.insertCaseUpdate === 'function') {
+          await window.PortalDB.insertCaseUpdate(lastAiUploadedUpdate);
+        }
+      } catch (err) {
+        console.error('Failed saving uploaded order to Supabase:', err);
+        showToast(`Warning: Saved locally, remote sync failed (${err.message || 'network error'}).`, 'warning');
       }
       allUpdates.unshift(lastAiUploadedUpdate);
       persistLocalUpdates();
@@ -1383,15 +1433,45 @@ Output JSON ONLY:`;
     }
   }
 
+  function extractJsonBlockFromJs(text, varName, openChar, closeChar) {
+    const marker = new RegExp(`(?:const|let|var)\\s+${varName}\\s*=\\s*\\${openChar}`);
+    const m = marker.exec(text);
+    if (!m) return null;
+    const start = m.index + m[0].length - 1;
+    let depth = 0;
+    let inString = false;
+    let stringChar = '';
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === stringChar) inString = false;
+      } else {
+        if (ch === '"' || ch === "'" || ch === '`') {
+          inString = true;
+          stringChar = ch;
+        } else if (ch === openChar) {
+          depth++;
+        } else if (ch === closeChar) {
+          depth--;
+          if (depth === 0) {
+            return JSON.parse(text.slice(start, i + 1));
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   async function fetchFreshRemoteCaseUpdates(url) {
     const resp = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const text = await resp.text();
-    const dataMatch = text.match(/const\s+CASE_UPDATES_DATA\s*=\s*(\[[\s\S]*?\]);/);
-    const metaMatch = text.match(/const\s+CASE_UPDATES_META\s*=\s*(\{[\s\S]*?\});/);
     return {
-      data: dataMatch ? JSON.parse(dataMatch[1]) : null,
-      meta: metaMatch ? JSON.parse(metaMatch[1]) : null
+      data: extractJsonBlockFromJs(text, 'CASE_UPDATES_DATA', '[', ']'),
+      meta: extractJsonBlockFromJs(text, 'CASE_UPDATES_META', '{', '}')
     };
   }
 
@@ -1399,10 +1479,7 @@ Output JSON ONLY:`;
     const resp = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const text = await resp.text();
-    const re = new RegExp(`const\\s+${varName}\\s*=\\s*(\\[[\\s\\S]*?\\]);`);
-    const m = text.match(re);
-    if (!m) return null;
-    return JSON.parse(m[1]);
+    return extractJsonBlockFromJs(text, varName, '[', ']');
   }
 
   triggerScanBtn.addEventListener('click', async () => {
@@ -1447,15 +1524,40 @@ Output JSON ONLY:`;
 
   // ── Mark All Read ──────────────────────────────────────────
   markAllReadBtn.addEventListener('click', async () => {
-    const toReview = allUpdates.filter(u => u.status === 'new');
+    const daFilter = (assistantFilter?.value || '').trim();
+    const q = (currentSearch || '').toLowerCase();
+    const toReview = allUpdates.filter(u => {
+      if (u.status !== 'new') return false;
+      if (currentFilter === 'orders' && u.update_type !== 'order' && u.update_type !== 'judgment') return false;
+      if (currentFilter === 'needs_compliance' && !((u.update_type === 'order' || u.update_type === 'judgment') && u.has_directions)) return false;
+      if (currentFilter === 'documents' && u.update_type !== 'document') return false;
+      if (currentFilter === 'ao_filings' && u.update_type !== 'ao_filing') return false;
+      if (currentFilter === 'registered') return false;
+      const da = (u.dealing_assistant || resolveAssistant(u.case_no, u.case_year) || '').trim();
+      if (daFilter && da !== daFilter) return false;
+      if (q) {
+        const hay = `${u.case_key || ''} ${u.case_no || ''} ${u.case_year || ''} ${da} ${u.appellant || ''} ${u.respondent || ''} ${u.title || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (toReview.length === 0) {
+      showToast('No unread updates in the current view.', 'info');
+      return;
+    }
     toReview.forEach(u => { u.status = 'reviewed'; });
     persistLocalUpdates();
     updateKPIs();
     renderFeed();
-    if (window.PortalDB && typeof window.PortalDB.updateCaseUpdateStatus === 'function' && toReview.length > 0) {
-      Promise.allSettled(toReview.map(u => window.PortalDB.updateCaseUpdateStatus(u.id, 'reviewed'))).catch(() => {});
+    if (window.PortalDB && typeof window.PortalDB.updateCaseUpdateStatus === 'function') {
+      const results = await Promise.allSettled(toReview.map(u => window.PortalDB.updateCaseUpdateStatus(u.id, 'reviewed')));
+      const failCount = results.filter(r => r.status === 'rejected').length;
+      if (failCount > 0) {
+        showToast(`${toReview.length - failCount} synced, ${failCount} failed to sync remotely.`, 'warning');
+        return;
+      }
     }
-    showToast('All new updates marked as reviewed.', 'info');
+    showToast(`Marked ${toReview.length} update(s) as reviewed.`, 'info');
   });
 
   // ── Search & Filter Listeners ──────────────────────────────

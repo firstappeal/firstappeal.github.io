@@ -1,5 +1,3 @@
-@import url('../shared/offline_icons.css');
-
 :root {
   --font-ui: 'Segoe UI', 'Ubuntu', 'Helvetica Neue', Arial, sans-serif;
   --bg-color: #0b0f19;
@@ -200,28 +198,49 @@ body {
   overflow: hidden;
 }
 
-/* Print styling injected in JS handles rest */
+/* Print styling */
 @media print {
-  body * { visibility: hidden; }
-  .preview-panel, .preview-panel * { visibility: visible; }
-  .preview-panel { position: absolute; left: 0; top: 0; width: 100%; height: 100%; padding: 0; background: transparent; }
-  .print-page { 
-    box-shadow: none; 
-    margin: 0; 
-    border: none; 
-    width: 210mm; 
-    max-height: 297mm;
-    height: 100%;
-    padding: 12mm 16mm; 
-    box-sizing: border-box;
-    page-break-after: avoid; 
-    break-after: avoid; 
-    page-break-inside: avoid; 
-    break-inside: avoid; 
-    overflow: hidden; 
+  @page { margin: 12mm 16mm; size: A4 portrait; }
+  html, body {
+    background: #fff !important;
+    color: #000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+  }
+  .no-print, .navbar, .editor-panel, .modal-overlay {
+    display: none !important;
+  }
+  .workspace, .preview-panel {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    overflow: visible !important;
+  }
+  .print-page {
+    box-shadow: none !important;
+    margin: 0 !important;
+    border: none !important;
+    width: 100% !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+    overflow: visible !important;
+    background: transparent !important;
+    color: #000 !important;
   }
   #pagesContainer { gap: 0; }
-  @page { margin: 0; size: A4 portrait; }
 }
 
 /* Modal styles for loading/deleting */

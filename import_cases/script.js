@@ -76,6 +76,10 @@ removeFileBtn.addEventListener('click', () => {
   parseHint.textContent = 'Upload a PDF first.';
   stepPreview.style.display = 'none';
   stepImport.style.display = 'none';
+  importResult.style.display = 'none';
+  importProgress.style.display = 'none';
+  parseProgress.style.display = 'none';
+  previewBody.innerHTML = '';
   parsedCases = [];
 });
 
@@ -249,8 +253,8 @@ function parseAllLines(lines) {
   const results = [];
   const seen = new Set(); // dedup by caseNo|caseYear
 
-  // Regex to find FA/num/year inside any line
-  const caseKeyRe = /FA\/(\d{1,5})\/(\d{4})/i;
+  // Regex to find FA/num/year (with optional dots/spaces) inside any line
+  const caseKeyRe = /F[\s.]*A[\s.]*\/\s*(\d{1,5})\s*\/\s*(\d{4})/i;
 
   // Regex to split party names on VS separator variants
   // Handles: VS.  VS  Vs.  Vs  V.S.  VERSUS  Versus
@@ -269,12 +273,11 @@ function parseAllLines(lines) {
     const key = `${caseNo}|${caseYear}`;
     if (seen.has(key)) continue;
 
-    // Extract the Party Details portion: strip serial numbers and case key
-    // Remove leading number (serial), the case key itself, and trailing number (Total Petitioner's)
+    // Extract the Party Details portion: strip leading serial number only when followed by FA, the case key itself, and trailing count
     let partyPart = line
-      .replace(/^\d+\s*/, '')            // strip leading serial number (even if no space)
-      .replace(caseKeyRe, '')            // strip FA/no/year
-      .replace(/(?:\s+\d+)+\s*$/, '')        // strip trailing petitioner count
+      .replace(/^\d{1,5}\s*(?=F[\s.]*A[\s.]*\/)/i, '')
+      .replace(caseKeyRe, '')
+      .replace(/(?:\s+\d+)+\s*$/, '')
       .trim();
 
     // Attempt to split on VS separator
@@ -438,7 +441,9 @@ window.saveEdit = function(idx) {
   if (resInput) parsedCases[idx].respondent = resInput.value.trim();
 
   const c = parsedCases[idx];
-  if (c.appellant && c.respondent) {
+  if (!c.appellant || !c.respondent) {
+    c.status = 'error';
+  } else {
     const key = `${c.caseNo}|${c.caseYear}`;
     const existing = existingRecordsMap.get(key);
     
@@ -462,6 +467,7 @@ window.saveEdit = function(idx) {
   parsedCases[idx].edited   = true;
   renderPreviewRows();
   updateImportCount();
+  updateStats();
 };
 
 // ── Filter / Search Listeners ──────────────────────────────────
@@ -518,6 +524,7 @@ importBtn.addEventListener('click', async () => {
   let inserted = 0;
   let updated  = 0;
   let failed   = 0;
+  const succeededKeys = new Set();
 
   if (toImport.length > 0) {
       const CHUNK_SIZE = 150;
@@ -545,6 +552,7 @@ importBtn.addEventListener('click', async () => {
         try {
           await window.PortalDB.bulkInsertCaseRecords(records, CHUNK_SIZE);
           inserted += chunk.length;
+          chunk.forEach(c => succeededKeys.add(`${c.caseNo}|${c.caseYear}`));
         } catch (err) {
           console.error(`Chunk ${ci + 1} failed:`, err);
           failed += chunk.length;
@@ -564,6 +572,7 @@ importBtn.addEventListener('click', async () => {
                 respondent: c.respondent
             });
             updated++;
+            succeededKeys.add(`${c.caseNo}|${c.caseYear}`);
          } catch (err) {
             console.error(`Update failed for ${c.caseNo}/${c.caseYear}:`, err);
             failed++;
@@ -588,22 +597,19 @@ importBtn.addEventListener('click', async () => {
         `${inserted} inserted, ${updated} updated. ${failed} cases failed — check console.`;
     }
 
-    const processedKeys = new Set([
-        ...toImport.map(c => `${c.caseNo}|${c.caseYear}`),
-        ...toUpdate.map(c => `${c.caseNo}|${c.caseYear}`)
-    ]);
-    
     parsedCases.forEach(c => {
-      if (processedKeys.has(`${c.caseNo}|${c.caseYear}`)) {
+      if (succeededKeys.has(`${c.caseNo}|${c.caseYear}`)) {
         c.status = 'skip';
       }
     });
     
     loadExistingKeys().then(() => {
-        renderPreview();
+        if (typeof renderPreview === 'function') renderPreview();
+        else if (typeof renderPreviewRows === 'function') renderPreviewRows();
         updateImportCount();
+        if (typeof updateStats === 'function') updateStats();
         importBtn.disabled = false;
-        showToast(`Processed ${inserted + updated} cases!`, 'success');
+        showToast(`Processed ${inserted + updated} cases!`, failed > 0 && (inserted + updated) === 0 ? 'error' : 'success');
     });
   }, 600);
 });
@@ -671,7 +677,10 @@ function showToast(message, type = 'info') {
   const container = document.getElementById('toastContainer');
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  toast.innerHTML = `<i class="fa-solid ${type === 'success' ? 'fa-circle-check' : type === 'error' ? 'fa-circle-xmark' : 'fa-circle-info'}"></i> ${message}`;
+  const safeMsg = typeof esc === 'function'
+    ? esc(message)
+    : String(message || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  toast.innerHTML = `<i class="fa-solid ${type === 'success' ? 'fa-circle-check' : type === 'error' ? 'fa-circle-xmark' : 'fa-circle-info'}"></i> ${safeMsg}`;
   container.appendChild(toast);
   setTimeout(() => toast.remove(), 4000);
 }

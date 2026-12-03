@@ -101,12 +101,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 3b. Auto-populate Recipient from Court of the
   const courtOfTheInput = document.getElementById('court_of_the');
+  if (recAddr) {
+    recAddr.addEventListener('input', () => { recAddr.dataset.userEdited = '1'; });
+  }
   if (courtOfTheInput && recTitle && recAddr) {
     courtOfTheInput.addEventListener('input', () => {
       const val = courtOfTheInput.value;
       if (val) {
         recTitle.value = val.trim();
-        recAddr.value = '';
+        if (!recAddr.dataset.userEdited && recAddr.value.trim().toLowerCase() === 'patna') {
+          recAddr.value = '';
+        }
         syncFields();
       }
     });
@@ -592,12 +597,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       allLcrRecords = window.PortalDB ? await window.PortalDB.getLcrCalls() : [];
+      if (lcrModalSearch) lcrModalSearch.value = '';
+      renderLcrModal('');
     } catch(e) {
       console.error('Failed to fetch LCR calls:', e);
       allLcrRecords = [];
+      const tbody = document.getElementById('lcrModalBody');
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="padding:24px;text-align:center;color:#f87171;">Failed to load saved LCR calls: ${escLcr(e.message || 'Network error')}</td></tr>`;
     }
-    if (lcrModalSearch) lcrModalSearch.value = '';
-    renderLcrModal('');
   }
 
   function closeLcrModalFn() {
@@ -722,8 +729,9 @@ document.addEventListener('DOMContentLoaded', () => {
             ? `<span style="background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid #ef4444;padding:3px 8px;border-radius:999px;font-size:0.74rem;font-weight:700;">Overdue ${daysAgo}d</span>`
             : `<span style="background:rgba(245,158,11,0.2);color:#fcd34d;border:1px solid #f59e0b;padding:3px 8px;border-radius:999px;font-size:0.74rem;font-weight:700;">Awaiting (${daysAgo}d)</span>`;
           const rid = escLcr(String(r.id));
+          const typeLbl = /^first/i.test(r.case_type || '') || !r.case_type ? 'FA' : r.case_type;
           return `<tr style="border-bottom:1px solid rgba(51,65,85,0.5);">
-            <td style="padding:10px 14px;"><strong style="color:#60a5fa;">LCR • FA ${escLcr(r.case_no)}/${escLcr(r.case_year)}</strong><br><small style="color:var(--text-muted);">${escLcr(r.appellant || '—')}</small></td>
+            <td style="padding:10px 14px;"><strong style="color:#60a5fa;">LCR • ${escLcr(typeLbl)} ${escLcr(r.case_no)}/${escLcr(r.case_year)}</strong><br><small style="color:var(--text-muted);">${escLcr(r.appellant || '—')}</small></td>
             <td style="padding:10px 14px;color:var(--text-light);">${escLcr(r.court_of_the || r.recipient_title || '—')}</td>
             <td style="padding:10px 14px;color:var(--text-muted);">${escLcr(r.custom_date || fmtDate(r.saved_at))}</td>
             <td style="padding:10px 14px;">${badge}</td>
@@ -773,7 +781,8 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         tbody.innerHTML = list.map(d => {
           const x = d.item;
-          const label = d.kind === 'LCR' ? `LCR • FA ${x.case_no}/${x.case_year}` : `Notice • ${x.caseNo || x.appeal_no || '—'}`;
+          const tLbl = /^first/i.test(x.case_type || '') || !x.case_type ? 'FA' : x.case_type;
+          const label = d.kind === 'LCR' ? `LCR • ${tLbl} ${x.case_no}/${x.case_year}` : `Notice • ${x.caseNo || x.appeal_no || '—'}`;
           const recDate = d.kind === 'LCR' ? (x.received_date || 'Received') : (x.returned_date || 'Returned');
           return `<tr style="border-bottom:1px solid rgba(51,65,85,0.5);">
             <td style="padding:10px 14px;"><strong style="color:#cbd5e1;">${escLcr(label)}</strong><br><small style="color:var(--text-muted);">${escLcr(x.appellant || '—')}</small></td>

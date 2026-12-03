@@ -761,12 +761,21 @@ body {
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm 15mm 10mm 20mm;
+  }
+
   /* Suppress browser background colors & display rules */
   html, body {
     background: #ffffff !important;
     color: #000000 !important;
     overflow: visible !important;
     height: auto !important;
+    min-height: 0 !important;
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
   /* Strip shadows completely on wildcard */
@@ -777,7 +786,7 @@ body {
   }
 
   /* Hide navbar & editor */
-  .no-print {
+  .no-print, .navbar, .editor-panel {
     display: none !important;
   }
 
@@ -794,7 +803,7 @@ body {
     margin: 0 !important;
     background: transparent !important;
     height: auto !important;
-    width: auto !important;
+    width: 100% !important;
     overflow: visible !important;
   }
 
@@ -809,13 +818,20 @@ body {
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
-    height: 100% !important;
-    overflow: hidden !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
     background: transparent !important;
     font-size: 12.5pt !important;
     line-height: 1.5 !important;
+  }
+  .print-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
   }
 
   /* Spacing tightening for print */

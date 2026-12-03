@@ -81,28 +81,37 @@ function getThirtyDaysFromToday() {
   return `${d}${ordinalSuffix(d)} ${m}, ${y}`;
 }
 
+function escDn(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // ── Sync Editor Fields to Print Preview ───────────────────────
 function renderPages() {
   const container = document.getElementById('pagesContainer');
   if (!container) return;
   
-  // Get all values from the inputs
-  const appealType = document.getElementById('in_appeal_type').value.trim() || '\u00A0';
-  const caseNo = document.getElementById('in_case_no').value.trim() || '\u00A0';
-  const caseYear = document.getElementById('in_case_year').value.trim() || '\u00A0';
+  // Get all values from the inputs (HTML-escaped safely)
+  const appealType = escDn(document.getElementById('in_appeal_type').value.trim()) || '\u00A0';
+  const caseNo = escDn(document.getElementById('in_case_no').value.trim()) || '\u00A0';
+  const caseYear = escDn(document.getElementById('in_case_year').value.trim()) || '\u00A0';
   
-  const arisingOutOf = document.getElementById('in_arising_out_of').value.trim() || '\u00A0';
-  const arisingCourt = document.getElementById('in_arising_court').value.trim() || '\u00A0';
+  const arisingOutOf = escDn(document.getElementById('in_arising_out_of').value.trim()) || '\u00A0';
+  const arisingCourt = escDn(document.getElementById('in_arising_court').value.trim()) || '\u00A0';
   
-  const connectedCase = document.getElementById('in_connected_case').value.trim() || '\u00A0';
-  const connectedYear = document.getElementById('in_connected_year').value.trim() || '\u00A0';
-  const connectedCourt = document.getElementById('in_connected_court').value.trim() || '\u00A0';
+  const connectedCase = escDn(document.getElementById('in_connected_case').value.trim()) || '\u00A0';
+  const connectedYear = escDn(document.getElementById('in_connected_year').value.trim()) || '\u00A0';
+  const connectedCourt = escDn(document.getElementById('in_connected_court').value.trim()) || '\u00A0';
   
-  const appellant = document.getElementById('in_appellant').value.trim() || '\u00A0';
-  const respondent = document.getElementById('in_respondent').value.trim() || '\u00A0';
+  const appellant = escDn(document.getElementById('in_appellant').value.trim()) || '\u00A0';
+  const respondent = escDn(document.getElementById('in_respondent').value.trim()) || '\u00A0';
   
   const advocateNameEl = document.getElementById('in_advocate_name');
-  const advocateName = advocateNameEl ? advocateNameEl.value.trim() : '';
+  const advocateName = advocateNameEl ? escDn(advocateNameEl.value.trim()) : '';
   const advocateStatusSelect = document.getElementById('in_advocate_status') ? document.getElementById('in_advocate_status').value : 'has died';
   const customReason = document.getElementById('in_custom_reason') ? document.getElementById('in_custom_reason').value.trim() : '';
   const noticeBodyCustom = document.getElementById('in_notice_body') ? document.getElementById('in_notice_body').value.trim() : '';
@@ -111,8 +120,9 @@ function renderPages() {
   if (advocateStatusSelect === 'custom') {
     statusText = customReason || 'has died';
   }
+  statusText = escDn(statusText);
   
-  let bodyParagraph1 = noticeBodyCustom;
+  let bodyParagraph1 = noticeBodyCustom ? escDn(noticeBodyCustom) : '';
   if (!bodyParagraph1) {
     if (advocateName) {
       bodyParagraph1 = `Please take notice that learned counsel/Advocate Mr. <span class="val-advocate-name">${advocateName}</span> who represented you in the above mentioned appeal ${statusText}.`;
@@ -121,16 +131,16 @@ function renderPages() {
     }
   }
 
-  const appearancePeriod = document.getElementById('in_appearance_period').value.trim() || '\u00A0';
+  const appearancePeriod = escDn(document.getElementById('in_appearance_period').value.trim()) || '\u00A0';
   
-  const dateDay = document.getElementById('in_date_day').value.trim() || '\u00A0';
-  const dateMonth = document.getElementById('in_date_month').value.trim() || '\u00A0';
-  const dateYear = document.getElementById('in_date_year').value.trim() || '\u00A0';
+  const dateDay = escDn(document.getElementById('in_date_day').value.trim()) || '\u00A0';
+  const dateMonth = escDn(document.getElementById('in_date_month').value.trim()) || '\u00A0';
+  const dateYear = escDn(document.getElementById('in_date_year').value.trim()) || '\u00A0';
 
   let pagesHTML = '';
   
   recipients.forEach((recText) => {
-    const formattedTo = recText.trim().replace(/\n/g, '<br>') || '\u00A0';
+    const formattedTo = escDn(recText.trim()).replace(/\n/g, '<br>') || '\u00A0';
     
     pagesHTML += `
       <div class="print-page">
@@ -668,13 +678,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const d = r.data || r;
       const caseLabel = `${d.appealType || 'FA'} No. ${d.caseNo || '—'} / ${d.caseYear || '—'}`;
       const saved = fmtNoticeDate(r.saved_at || r.created_at);
-      return `<tr data-id="${r.id}" style="border-bottom:1px solid rgba(51,65,85,0.5);transition:background 0.15s;">
-        <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="loadNoticeRecord('${r.id}')">${caseLabel}</td>
-        <td style="padding:10px 14px;color:#f8fafc;cursor:pointer;" onclick="loadNoticeRecord('${r.id}')">${d.appellant || '—'}</td>
-        <td style="padding:10px 14px;color:#94a3b8;cursor:pointer;" onclick="loadNoticeRecord('${r.id}')">${d.respondent || '—'}</td>
-        <td style="padding:10px 14px;color:#94a3b8;white-space:nowrap;cursor:pointer;" onclick="loadNoticeRecord('${r.id}')">${saved}</td>
+      const rid = escDn(String(r.id));
+      return `<tr data-id="${rid}" style="border-bottom:1px solid rgba(51,65,85,0.5);transition:background 0.15s;">
+        <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="loadNoticeRecord('${rid}')">${escDn(caseLabel)}</td>
+        <td style="padding:10px 14px;color:#f8fafc;cursor:pointer;" onclick="loadNoticeRecord('${rid}')">${escDn(d.appellant || '—')}</td>
+        <td style="padding:10px 14px;color:#94a3b8;cursor:pointer;" onclick="loadNoticeRecord('${rid}')">${escDn(d.respondent || '—')}</td>
+        <td style="padding:10px 14px;color:#94a3b8;white-space:nowrap;cursor:pointer;" onclick="loadNoticeRecord('${rid}')">${escDn(saved)}</td>
         <td style="padding:6px 10px;text-align:center;">
-          <button onclick="deleteNoticeRecord('${r.id}')" title="Delete record" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;transition:background 0.2s;" onmouseover="this.style.background='#991b1b'" onmouseout="this.style.background='#7f1d1d'">🗑 Delete</button>
+          <button onclick="deleteNoticeRecord('${rid}')" title="Delete record" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;transition:background 0.2s;" onmouseover="this.style.background='#991b1b'" onmouseout="this.style.background='#7f1d1d'">🗑 Delete</button>
         </td>
       </tr>`;
     }).join('');
@@ -735,17 +746,18 @@ document.addEventListener('DOMContentLoaded', () => {
   async function openNoticesModal() {
     if (!noticesModalEl) return;
     noticesModalEl.style.display = 'flex';
+    const tbody = document.getElementById('noticesModalBody');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="padding:24px;text-align:center;color:#94a3b8;">⏳ Loading saved notices…</td></tr>';
 
-    if (allNoticeRecords.length === 0) {
-      try {
-        allNoticeRecords = window.PortalDB ? await window.PortalDB.getDirectNotices() : [];
-      } catch(e) {
-        console.error('Failed to fetch notices:', e);
-        allNoticeRecords = [];
-      }
+    try {
+      allNoticeRecords = window.PortalDB ? await window.PortalDB.getDirectNotices() : [];
+      if (noticesModalSearch) noticesModalSearch.value = '';
+      renderNoticesModal('');
+    } catch(e) {
+      console.error('Failed to fetch notices:', e);
+      allNoticeRecords = [];
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="padding:24px;text-align:center;color:#f87171;">Failed to fetch saved notices: ${escDn(e.message || 'Network error')}</td></tr>`;
     }
-    if (noticesModalSearch) noticesModalSearch.value = '';
-    renderNoticesModal('');
   }
 
   function closeNoticesModalFn() {

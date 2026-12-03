@@ -51,6 +51,6 @@ jobs:
             echo "No changes in case updates or compliances to commit."
           else
             git commit -m "Auto-update: Daily case status, orders and compliances [skip ci]"
-            git pull --rebase origin main || true
+          git pull --rebase origin main || { git rebase --abort || true; git pull --ff-only origin main || exit 1; }
             git push origin main
           fi

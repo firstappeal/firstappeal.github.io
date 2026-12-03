@@ -223,13 +223,6 @@ document.addEventListener('DOMContentLoaded', () => {
       activeIndex = -1;
       if (!query) {
         suggestionsDiv.style.display = 'none';
-        const appellantInput = document.getElementById('appellant');
-        const respondentInput = document.getElementById('respondent');
-        const appealNoInput = document.getElementById('appeal_no');
-        if (appellantInput) appellantInput.value = '';
-        if (respondentInput) respondentInput.value = '';
-        if (appealNoInput) appealNoInput.value = '';
-        syncFields();
         return;
       }
 
@@ -442,8 +435,10 @@ async function saveToCloud(silent = false) {
     
     if (caseNoInput.includes('/')) {
       const parts = caseNoInput.split('/');
+      const typeMap = { FA: 'First Appeal', MA: 'Misc. Appeal', SA: 'Second Appeal', CA: 'Civil Appeal' };
       if (parts.length === 3) {
-        caseType = parts[0] === 'FA' ? 'First Appeal' : parts[0];
+        const up = parts[0].trim().toUpperCase();
+        caseType = typeMap[up] || parts[0].trim();
         caseNo = parts[1];
         caseYear = parts[2];
       } else if (parts.length === 2) {
@@ -483,43 +478,53 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (viewBtn) {
     viewBtn.addEventListener('click', async () => {
+      if (!window.PortalDB || typeof window.PortalDB.getNoticeForms !== 'function') {
+        alert('Remote database connection is unavailable.');
+        return;
+      }
       const searchCaseNo = prompt("Enter Case Number to fetch Notice (e.g. FA/3/1973):");
       if (!searchCaseNo) return;
 
       try {
         const data = await window.PortalDB.getNoticeForms();
-        const matches = data.filter(n => (n.caseNo || '').toString().toLowerCase().trim() === searchCaseNo.toString().toLowerCase().trim());
+        const normSearch = searchCaseNo.toString().toLowerCase().trim();
+        const matches = data.filter(n => (n.caseNo || '').toString().toLowerCase().trim() === normSearch);
         if (matches.length === 0) { alert('No Notice found for Case Number: ' + searchCaseNo); return; }
         let notice = matches[0];
+        if (matches.length > 1) {
+          const choices = matches.slice(0, 8).map((m, idx) => `${idx + 1}. ${m.appellant || '—'} (${m.patna_date || m.saved_at || 'Saved'})`).join('\n');
+          const picked = prompt(`Found ${matches.length} notices for ${searchCaseNo}. Enter number (1-${Math.min(matches.length, 8)}) to load:\n\n${choices}`, '1');
+          const pIdx = parseInt(picked || '1', 10) - 1;
+          if (!isNaN(pIdx) && matches[pIdx]) notice = matches[pIdx];
+        }
         for (const editorId of Object.keys(FIELD_MAP)) {
           const input = document.getElementById(editorId);
           if (input && notice[editorId] !== undefined) input.value = notice[editorId];
         }
-        if (notice.recipients && Array.isArray(notice.recipients)) {
-          const container = document.getElementById('recipientsContainer');
-          if (container) {
-            const blocks = container.querySelectorAll('.recipient-block');
-            for (let i = 1; i < blocks.length; i++) blocks[i].remove();
-            recipientCount = 1;
-            const firstBlock = container.querySelector('.recipient-block');
-            if (firstBlock && notice.recipients.length > 0) {
-              firstBlock.querySelector('.recipient-name').value = notice.recipients[0].name || '';
-              firstBlock.querySelector('.recipient-address').value = notice.recipients[0].address || '';
-            }
-            for (let i = 1; i < notice.recipients.length; i++) {
-              addRecipient();
-              const newBlocks = container.querySelectorAll('.recipient-block');
-              const nb = newBlocks[newBlocks.length - 1];
-              nb.querySelector('.recipient-name').value = notice.recipients[i].name || '';
-              nb.querySelector('.recipient-address').value = notice.recipients[i].address || '';
-            }
+        const container = document.getElementById('recipientsContainer');
+        if (container) {
+          const blocks = container.querySelectorAll('.recipient-block');
+          for (let i = 1; i < blocks.length; i++) blocks[i].remove();
+          recipientCount = 1;
+          const firstBlock = container.querySelector('.recipient-block');
+          const recs = Array.isArray(notice.recipients) ? notice.recipients : [];
+          if (firstBlock) {
+            firstBlock.querySelector('.recipient-name').value = recs[0]?.name || '';
+            firstBlock.querySelector('.recipient-address').value = recs[0]?.address || '';
+          }
+          for (let i = 1; i < recs.length; i++) {
+            addRecipient();
+            const newBlocks = container.querySelectorAll('.recipient-block');
+            const nb = newBlocks[newBlocks.length - 1];
+            nb.querySelector('.recipient-name').value = recs[i].name || '';
+            nb.querySelector('.recipient-address').value = recs[i].address || '';
           }
         }
         syncFields();
         alert('Notice loaded successfully!');
       } catch (error) {
         console.error('Error fetching Notice:', error);
-        alert('Error loading Notice.');
+        alert('Error loading Notice: ' + (error.message || 'Network error'));
       }
     });
   }

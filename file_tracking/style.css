@@ -538,12 +538,29 @@ tr.row-danger {
     }
 
     table {
+        width: 100% !important;
+        min-width: 0 !important;
         border: 1px solid #000;
+        font-size: 0.78rem;
     }
     
     th, td {
         border: 1px solid #000;
-        padding: 0.5rem;
+        padding: 0.4rem;
+    }
+
+    th {
+        position: static !important;
+        background: #f3f4f6 !important;
+        color: #000 !important;
+    }
+
+    .table-container {
+        overflow: visible !important;
+    }
+
+    body.printing-challan tr.row-returned-hidden {
+        display: none !important;
     }
 
     .status-badge {

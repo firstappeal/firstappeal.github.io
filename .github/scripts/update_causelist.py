@@ -10,14 +10,17 @@ Causelist Scraper for Patna High Court
 
 import requests
 from bs4 import BeautifulSoup
-import re, sys, time
+import os, re, sys, time
 import fitz
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+IST = timezone(timedelta(hours=5, minutes=30))
 import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 try:
-    with open('shared/db.js', 'r', encoding='utf-8') as f:
+    with open(os.path.join(BASE_DIR, 'shared', 'db.js'), 'r', encoding='utf-8') as f:
         _js = f.read()
     SUPA_URL = re.search(r"SUPA_URL\s*=\s*'([^']+)'", _js).group(1)
     SUPA_KEY = re.search(r"SUPA_KEY\s*=\s*'([^']+)'", _js).group(1)
@@ -34,7 +37,7 @@ HEADERS_SB = {
 HC_URL = "https://patnahighcourt.gov.in/causelists/entire/clist"
 
 FA_CASE_RE = re.compile(
-    r"(?<![A-Za-z])(?:F\.?\s*A\.?|FIRST\s+APPEAL)(?:\s*No\.?)?\s*[/\- ]+\s*(\d{1,5})\s*(?:/|-|\bof\b)\s*(\d{4})\b",
+    r"(?<![A-Za-z])(?:F\.?\s*A\.?|FIRST\s+APPEAL)(?:\s*No\.?)?\s*[/\- ]*\s*(\d{1,5})\s*(?:/|-|\bof\b)\s*(\d{4})\b",
     re.IGNORECASE,
 )
 PARTIAL_FA_TAIL_RE = re.compile(
@@ -48,7 +51,8 @@ def _scan_lines(lines, page_idx, seen_per_page, results, current_judge):
         if "court no." in line.lower() or "court no " in line.lower():
             bench_parts = []
             for k in range(j + 1, min(j + 12, len(lines))):
-                if any(kw in lines[k] for kw in ("SNo", "Case No", "LT Party", "Serial")):
+                low_k = lines[k].lower()
+                if any(kw in low_k for kw in ("sno", "sl. no", "sl no", "sr. no", "sr no", "case no", "lt party", "serial")):
                     break
                 if lines[k]:
                     bench_parts.append(lines[k])
@@ -104,7 +108,7 @@ def extract_fa_cases(pdf_bytes):
         if len(results) == prev_count:
             sorted_text = page.get_text("text", sort=True) or ""
             sorted_lines = [l.strip() for l in sorted_text.split('\n')]
-            _scan_lines(sorted_lines, page_idx, seen_per_page, results, current_judge)
+            current_judge = _scan_lines(sorted_lines, page_idx, seen_per_page, results, current_judge)
 
         if len(sample_fa_hints) < 5:
             for m in re.finditer(r'.{0,20}(?:\bFA\b|F\.A\.|FIRST\s+APPEAL).{0,25}', page_text, re.IGNORECASE):
@@ -116,14 +120,26 @@ def extract_fa_cases(pdf_bytes):
 
 
 def get_existing_scraped():
-    r = requests.get(
-        f"{SUPA_URL}/rest/v1/cause_lists?select=id,date,header,cases&order=id.desc&limit=500",
-        headers=HEADERS_SB,
-        timeout=20,
-    )
     existing = {}
-    if r.status_code == 200:
-        for row in r.json():
+    offset = 0
+    page_size = 500
+    while True:
+        hdrs = dict(HEADERS_SB)
+        hdrs['Range'] = f"{offset}-{offset + page_size - 1}"
+        r = requests.get(
+            f"{SUPA_URL}/rest/v1/cause_lists?select=id,date,header,cases&or=(header.is.null,header-%3E%3Ehead_court.is.null)&order=id.desc",
+            headers=hdrs,
+            timeout=20,
+        )
+        if r.status_code == 416:
+            break
+        if r.status_code not in (200, 206):
+            print(f"Warning: could not fetch existing cause_lists: HTTP {r.status_code}")
+            break
+        rows = r.json()
+        if not rows:
+            break
+        for row in rows:
             hdr = row.get('header') or {}
             if hdr.get('head_court'):
                 continue
@@ -131,8 +147,9 @@ def get_existing_scraped():
             if not d:
                 continue
             existing.setdefault(d, []).append(row)
-    else:
-        print(f"Warning: could not fetch existing cause_lists: HTTP {r.status_code}")
+        if len(rows) < page_size:
+            break
+        offset += page_size
     return existing
 
 
@@ -193,13 +210,25 @@ def save_diag_snapshot(diag):
         print("Diag save skipped:", e)
 
 
+def _parse_any_cl_date(date_str):
+    for fmt in ('%d-%b-%Y', '%d-%B-%Y', '%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y'):
+        try:
+            return datetime.strptime(date_str, fmt)
+        except Exception:
+            pass
+    return None
+
 def delete_old_records():
-    r = requests.get(f"{SUPA_URL}/rest/v1/cause_lists?select=id,date,header&limit=1000", headers=HEADERS_SB, timeout=15)
+    r = requests.get(
+        f"{SUPA_URL}/rest/v1/cause_lists?select=id,date,header&or=(header.is.null,header-%3E%3Ehead_court.is.null)&limit=1000",
+        headers=HEADERS_SB,
+        timeout=15
+    )
     if r.status_code != 200:
         print("Warning: could not fetch records for deletion:", r.status_code)
         return
 
-    cutoff_date = datetime.now() - timedelta(days=31)
+    cutoff_date = datetime.now(IST).replace(tzinfo=None) - timedelta(days=31)
     deleted_count = 0
 
     for row in r.json():
@@ -207,14 +236,14 @@ def delete_old_records():
         if hdr.get('head_court'):
             continue
         row_id = row.get('id')
-        date_str = (row.get('date') or '').strip()
-        try:
-            row_date = datetime.strptime(date_str, '%d-%b-%Y')
-            if row_date < cutoff_date:
+        date_str = (row.get('date') or hdr.get('date') or '').strip()
+        row_date = _parse_any_cl_date(date_str)
+        if row_date and row_date < cutoff_date:
+            try:
                 requests.delete(f"{SUPA_URL}/rest/v1/cause_lists?id=eq.{row_id}", headers=HEADERS_SB, timeout=15)
                 deleted_count += 1
-        except Exception:
-            pass
+            except Exception:
+                pass
     if deleted_count > 0:
         print(f"✓ Deleted {deleted_count} scraped records older than 30 days.")
     else:
@@ -364,7 +393,7 @@ def run():
     type_values, raw_type_opts = _pick_type_values(soup)
     print(f"Available ddlType options: {type_values}")
 
-    now = datetime.now()
+    now = datetime.now(IST).replace(tzinfo=None)
     cutoff = datetime(2026, 8, 1)
     rolling_cutoff = now - timedelta(days=31)
     effective_cutoff = max(cutoff, rolling_cutoff)
@@ -375,12 +404,9 @@ def run():
         text = opt.text.strip()
         val = opt.get('value', '')
         if re.match(r'^\d{1,2}-[A-Za-z]+-\d{4}$', text):
-            try:
-                dt = datetime.strptime(text, '%d-%b-%Y')
-                if dt >= effective_cutoff:
-                    all_options.append({'value': val, 'text': text, 'dt': dt})
-            except Exception:
-                pass
+            dt = _parse_any_cl_date(text)
+            if dt and dt >= effective_cutoff:
+                all_options.append({'value': val, 'text': text, 'dt': dt})
 
     print(f"Found {len(all_options)} dates in dropdown (>= {effective_cutoff.strftime('%d-%b-%Y')}): {[o['text'] for o in all_options]}")
 
@@ -397,7 +423,7 @@ def run():
             to_fetch.append((o, reason, rows_for_date))
 
     diag_log = {
-        "ran_at": datetime.utcnow().isoformat() + "Z",
+        "ran_at": datetime.now(IST).isoformat(),
         "ddl_types": raw_type_opts,
         "ddl_dates": [o['text'] for o in all_options],
         "fetched": [],

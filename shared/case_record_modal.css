@@ -164,3 +164,13 @@
 .cr-btn-cancel:hover { background: rgba(255,255,255,0.05); color: #fff; }
 .cr-btn-print { background: rgba(245,158,11,0.15); color: #f59e0b; border: 1px solid rgba(245,158,11,0.4); }
 .cr-btn-print:hover { background: rgba(245,158,11,0.25); color: #fbbf24; }
+
+@media (max-width: 720px) {
+  .cr-form-row.cols-2, .cr-form-row.cols-3, .cr-form-row.cols-4 { grid-template-columns: 1fr; }
+  .cr-form-group.span-2 { grid-column: span 1; }
+  .cr-modal-header, .cr-modal-body, .cr-modal-footer { padding: 1rem; }
+}
+
+@media print {
+  .cr-modal-overlay { display: none !important; }
+}

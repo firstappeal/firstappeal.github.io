@@ -179,10 +179,34 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function getLocalYmd(offsetDays = 0) {
+    const dt = new Date();
+    if (offsetDays) dt.setDate(dt.getDate() + offsetDays);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function getCaseTypeCode(cType) {
+    const t = String(cType || '').trim().toUpperCase();
+    if (!t || t === 'FIRST APPEAL' || t === 'FA') return 'FA';
+    if (t === 'MISC. APPEAL' || t === 'MISC APPEAL' || t === 'MA') return 'MA';
+    if (t === 'SECOND APPEAL' || t === 'SA') return 'SA';
+    if (t === 'CIVIL REVIEW' || t === 'C.REV' || t === 'CREV') return 'C.REV';
+    if (t === 'CIVIL REVISION' || t === 'CR') return 'CR';
+    if (t === 'CIVIL APPEAL' || t === 'CA') return 'CA';
+    return t;
+  }
+
+  function safeStatusHref(url) {
+    return /^https?:\/\//i.test(String(url || '')) ? url : 'https://patnahighcourt.gov.in/';
+  }
+
   function formatDisplayDate(dateStr) {
     if (!dateStr) return '—';
     const d = parseDateToMidnight(dateStr);
-    if (!d) return dateStr;
+    if (!d) return esc(dateStr);
     const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
   }
@@ -192,7 +216,8 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   // ── Load Records (100% Remote) ────────────────────────────
@@ -393,7 +418,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const s = calculateStatusInfo(r);
       const rowClass = s.isLapsed ? 'row-lapsed' : '';
       const cType = r.case_type || 'First Appeal';
-      const typeShort = cType === 'First Appeal' ? 'FA' : (cType === 'Misc. Appeal' ? 'MA' : 'SA');
+      const typeShort = getCaseTypeCode(cType);
       const directionsSnippet = r.directions ? (r.directions.length > 85 ? r.directions.substring(0, 85) + '…' : r.directions) : '—';
       const daName = r.dealing_assistant || 'Unassigned';
 
@@ -415,16 +440,17 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `<span class="badge badge-cyan" style="font-size:0.7rem;" title="Compliance Category"><i class="fa-solid fa-tag"></i> ${esc(categoryText)}</span>`
         : '';
 
-      const statusUrl = typeof getCaseStatusUrl === 'function'
+      const rawStatusUrl = typeof getCaseStatusUrl === 'function'
         ? getCaseStatusUrl(cType, r.case_no, r.case_year)
         : 'https://patnahighcourt.gov.in/';
+      const statusUrl = safeStatusHref(rawStatusUrl);
 
       return `
         <tr class="${rowClass}" data-id="${esc(r.id)}">
           <td style="color:var(--text-muted);">${idx + 1}</td>
           <td>
-            <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:var(--primary-blue);text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
-              ${typeShort} No. ${esc(r.case_no)} / ${esc(r.case_year)} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:2px;opacity:0.8;"></i>
+            <a href="${esc(statusUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary-blue);text-decoration:none;font-weight:700;" title="Open official Patna High Court Case Status in new tab">
+              ${esc(typeShort)} No. ${esc(r.case_no)} / ${esc(r.case_year)} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em;margin-left:2px;opacity:0.8;"></i>
             </a>
             <div style="font-size:0.75rem;color:var(--text-muted);">${esc(cType)}</div>
           </td>
@@ -519,13 +545,10 @@ document.addEventListener('DOMContentLoaded', () => {
     editRecordId.value = '';
     
     // Set default order date to today
-    const todayStr = new Date().toISOString().split('T')[0];
-    compOrderDate.value = todayStr;
+    compOrderDate.value = getLocalYmd(0);
     
     // Set default deadline 30 days from now
-    const d30 = new Date();
-    d30.setDate(d30.getDate() + 30);
-    compDeadline.value = d30.toISOString().split('T')[0];
+    compDeadline.value = getLocalYmd(30);
 
     compCategory.value = 'LCR Call';
     compPriority.value = 'General';
@@ -588,7 +611,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     caseAutocomplete.innerHTML = matches.map(([k, data]) => {
-      return `<div class="autocomplete-item" data-key="${k}">${k} — ${(data.appellant || '').substring(0, 30)}</div>`;
+      return `<div class="autocomplete-item" data-key="${esc(k)}">${esc(k)} — ${esc((data.appellant || '').substring(0, 30))}</div>`;
     }).join('');
     caseAutocomplete.style.display = 'block';
   });
@@ -681,7 +704,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // If case is not in CASES_DB, cache it so all portal tools recognize it
     if (payload.case_no && payload.case_year) {
-      const cCode = payload.case_type === 'First Appeal' ? 'FA' : (payload.case_type === 'Misc. Appeal' ? 'MA' : 'SA');
+      const cCode = getCaseTypeCode(payload.case_type);
       const cKey = `${cCode}/${payload.case_no}/${payload.case_year}`;
       if (typeof CASES_DB !== 'undefined') {
         if (!CASES_DB[cKey]) {
@@ -745,7 +768,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!record) return;
 
     compliedRecordId.value = record.id;
-    compliedDate.value = new Date().toISOString().split('T')[0];
+    compliedDate.value = getLocalYmd(0);
     compliedRemarks.value = '';
 
     const s = calculateStatusInfo(record);
@@ -840,16 +863,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const s = calculateStatusInfo(record);
 
-      const statusUrl = typeof getCaseStatusUrl === 'function'
+      const statusUrl = safeStatusHref(typeof getCaseStatusUrl === 'function'
         ? getCaseStatusUrl(record.case_type, record.case_no, record.case_year)
-        : 'https://patnahighcourt.gov.in/';
+        : 'https://patnahighcourt.gov.in/');
 
       detailsModalBody.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;border-bottom:1px solid var(--border-color);padding-bottom:12px;">
         <div>
           <h3 style="font-size:1.15rem;font-weight:700;color:var(--text-main);display:flex;align-items:center;gap:8px;">
             ${esc(record.case_type || 'First Appeal')} No. ${esc(record.case_no)} / ${esc(record.case_year)}
-            <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 8px;background:var(--primary-light);color:var(--primary-blue);border-radius:6px;text-decoration:none;font-weight:600;" title="Open official Patna High Court Case Status in new tab">
+            <a href="${esc(statusUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 8px;background:var(--primary-light);color:var(--primary-blue);border-radius:6px;text-decoration:none;font-weight:600;" title="Open official Patna High Court Case Status in new tab">
               <i class="fa-solid fa-arrow-up-right-from-square"></i> Case Status
             </a>
           </h3>
@@ -926,7 +949,9 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('closeDetailsModalBtn').addEventListener('click', closeDetailsModal);
   document.getElementById('dismissDetailsModalBtn').addEventListener('click', closeDetailsModal);
   document.getElementById('printDetailsBtn').addEventListener('click', () => {
+    document.body.classList.add('printing-details-modal');
     window.print();
+    setTimeout(() => document.body.classList.remove('printing-details-modal'), 300);
   });
 
   // ── Delete Order ──────────────────────────────────────────
@@ -1055,14 +1080,16 @@ document.addEventListener('DOMContentLoaded', () => {
       ].join(',');
     });
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Compliance_Orders_Register_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `Compliance_Orders_Register_${getLocalYmd(0)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
   // ── Print Register & Refresh ──────────────────────────────

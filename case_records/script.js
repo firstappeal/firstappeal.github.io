@@ -69,18 +69,52 @@ document.addEventListener('DOMContentLoaded', () => {
   const printSummaryBtn = document.getElementById('printSummaryBtn');
   const exportCsvBtn = document.getElementById('exportCsvBtn');
 
+  function getLocalYmd() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function cacheCaseRecordsLocally(list) {
+    try {
+      localStorage.setItem('phc_case_records', JSON.stringify(list));
+    } catch (e) {
+      try {
+        localStorage.setItem('phc_case_records', JSON.stringify(list.slice(0, 1500)));
+      } catch (e2) {}
+    }
+  }
+
+  function readLocalCaseRecords() {
+    try {
+      const cached = localStorage.getItem('phc_case_records');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      console.warn('Corrupted local case records cache ignored:', e);
+    }
+    return [];
+  }
+
   // 1. Fetch & Initialize Records
   async function loadCaseRecords() {
+    let loadedRemote = false;
     try {
       if (window.PortalDB) {
         const raw = await window.PortalDB.getCaseRecords();
         caseRecords = Array.isArray(raw) ? raw.map(unwrapCaseRow) : [];
-        try { localStorage.setItem('phc_case_records', JSON.stringify(caseRecords.slice(0, 1000))); } catch (e) {}
+        cacheCaseRecordsLocally(caseRecords);
+        loadedRemote = true;
       }
     } catch (err) {
       console.warn('Supabase unavailable, reading local cache:', err);
-      const cached = localStorage.getItem('phc_case_records');
-      if (cached) caseRecords = JSON.parse(cached);
+    }
+    if (!loadedRemote) {
+      caseRecords = readLocalCaseRecords();
     }
 
     if (!caseRecords) {
@@ -168,14 +202,14 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 2. Render Table & Update KPIs
-  function renderRecords() {
+  // 2. Filter & Render Table + KPIs
+  function getFilteredRecords() {
     const query = searchInput.value.toLowerCase().trim();
     const typeVal = filterCaseType.value;
     const yearVal = filterYear.value;
     const stageVal = filterStage ? filterStage.value : '';
 
-    const filtered = caseRecords.filter(r => {
+    return caseRecords.filter(r => {
       const matchType = !typeVal || r.case_type === typeVal;
       const matchYear = !yearVal || String(r.case_year) === String(yearVal);
       let matchStage = true;
@@ -194,6 +228,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       return matchType && matchYear && matchStage && matchQuery;
     });
+  }
+
+  function renderRecords() {
+    const filtered = getFilteredRecords();
 
     // Update KPIs
     kpiTotalRecords.textContent = caseRecords.length;
@@ -298,8 +336,9 @@ document.addEventListener('DOMContentLoaded', () => {
   recordForm.addEventListener('submit', async (e) => {
     e.preventDefault();
 
+    const rawRecordId = document.getElementById('recordId').value;
     const recordData = {
-      id: document.getElementById('recordId').value ? parseInt(document.getElementById('recordId').value) : null,
+      id: rawRecordId ? (/^\d+$/.test(rawRecordId) ? parseInt(rawRecordId, 10) : rawRecordId) : null,
       case_type: document.getElementById('case_type').value,
       case_no: document.getElementById('case_no').value,
       case_year: document.getElementById('case_year').value,
@@ -344,7 +383,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   async function saveCaseRecordToStorage(record) {
-    const isUpdate = !!record.id;
+    const isLocalRecord = typeof record.id === 'string' && record.id.startsWith('local_');
+    const isUpdate = !!record.id && !isLocalRecord;
     let remoteOk = false;
 
     try {
@@ -352,7 +392,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isUpdate) {
           await window.PortalDB.updateCaseRecord(record.id, record);
         } else {
-          await window.PortalDB.insertCaseRecord(record);
+          const insertPayload = { ...record };
+          delete insertPayload.id;
+          delete insertPayload._localOnly;
+          await window.PortalDB.insertCaseRecord(insertPayload);
         }
         remoteOk = true;
         showToast('Case record saved to remote database.', 'success');
@@ -365,14 +408,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Local cache update
-    if (isUpdate) {
+    if (isUpdate || isLocalRecord) {
       const idx = caseRecords.findIndex(r => String(r.id) === String(record.id));
-      if (idx !== -1) caseRecords[idx] = { ...caseRecords[idx], ...record };
+      if (idx !== -1) caseRecords[idx] = { ...caseRecords[idx], ...record, _localOnly: !remoteOk };
     } else if (!remoteOk) {
-      record.id = Date.now();
+      record.id = 'local_' + Date.now();
+      record._localOnly = true;
       caseRecords.unshift(record);
     }
-    try { localStorage.setItem('phc_case_records', JSON.stringify(caseRecords.slice(0, 1000))); } catch (e) {}
+    cacheCaseRecordsLocally(caseRecords);
     return remoteOk;
   }
 
@@ -409,19 +453,20 @@ document.addEventListener('DOMContentLoaded', () => {
   window.deleteRecord = async function(id) {
     if (!confirm('Are you sure you want to delete this case record?')) return;
 
+      const isLocalOnly = String(id).startsWith('local_');
       try {
-        if (window.PortalDB) {
+        if (window.PortalDB && !isLocalOnly) {
           await window.PortalDB.deleteCaseRecord(id);
         }
         caseRecords = caseRecords.filter(r => String(r.id) !== String(id));
+        cacheCaseRecordsLocally(caseRecords);
+        populateYearFilter();
         renderRecords();
         if (typeof showToast === 'function') showToast('Record deleted successfully.', 'success');
       } catch (err) {
         console.error('Delete error:', err);
         if (typeof showToast === 'function') showToast('Error deleting record.', 'error');
       }
-      localStorage.setItem('phc_case_records', JSON.stringify(caseRecords));
-      renderRecords();
   };
 
   window.viewRecordDetails = function(id) {
@@ -560,27 +605,32 @@ document.addEventListener('DOMContentLoaded', () => {
   printSummaryBtn.addEventListener('click', () => window.print());
 
   // 6. Search & Filters
+  function handleFilterChange() {
+    currentPage = 1;
+    renderRecords();
+  }
   searchInput.addEventListener('input', () => {
     clearSearchBtn.style.display = searchInput.value ? 'block' : 'none';
-    renderRecords();
+    handleFilterChange();
   });
   clearSearchBtn.addEventListener('click', () => {
     searchInput.value = '';
     clearSearchBtn.style.display = 'none';
-    renderRecords();
+    handleFilterChange();
   });
-  filterCaseType.addEventListener('change', renderRecords);
-  filterYear.addEventListener('change', renderRecords);
-  if (filterStage) filterStage.addEventListener('change', renderRecords);
+  filterCaseType.addEventListener('change', handleFilterChange);
+  filterYear.addEventListener('change', handleFilterChange);
+  if (filterStage) filterStage.addEventListener('change', handleFilterChange);
 
   // 7. CSV Export
   exportCsvBtn.addEventListener('click', () => {
-    if (caseRecords.length === 0) return alert('No records available to export.');
+    const recordsToExport = getFilteredRecords();
+    if (recordsToExport.length === 0) return alert('No matching records available to export.');
 
     const headers = ['Case Type', 'Case No', 'Case Year', 'Appellant', 'Respondent', 'Lower Court', 'LC Case Type', 'LC Case No', 'LC Case Year', 'Date of Judgment', 'Date of Decree', 'Date of Filing FA', 'Suit Value', 'Appeal Value', 'Bundle No', 'Stage', 'LCR Status', 'Defects Pending', 'Pending IAs'];
     const csvCell = v => `"${String(v || '').replace(/"/g, '""')}"`;
 
-    const rows = caseRecords.map(r => [
+    const rows = recordsToExport.map(r => [
       csvCell(r.case_type), csvCell(r.case_no), csvCell(r.case_year),
       csvCell(r.appellant), csvCell(r.respondent), csvCell(r.lc_court),
       csvCell(r.lc_case_type), csvCell(r.lc_case_no), csvCell(r.lc_case_year),
@@ -594,7 +644,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `Patna_High_Court_Case_Records_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `Patna_High_Court_Case_Records_${getLocalYmd()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -606,10 +656,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!dateStr) return '-';
     try {
       const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return dateStr;
+      if (isNaN(d.getTime())) return escapeHtml(dateStr);
       return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
     } catch {
-      return dateStr;
+      return escapeHtml(dateStr);
     }
   }
 

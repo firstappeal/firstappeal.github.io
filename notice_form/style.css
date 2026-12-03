@@ -375,9 +375,13 @@ body {
   border-bottom: 1.5px dotted #000;
   display: inline-block;
   padding-bottom: 1px;
-  height: 1.5em;
+  min-height: 1.5em;
+  height: auto;
   vertical-align: bottom;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  max-width: 100%;
   margin: 0 4px;
 }
 

@@ -11,7 +11,7 @@
     }
     body { font-family: var(--font-ui); }
   </style>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
   <link rel="stylesheet" href="../shared/offline_icons.css">
 </head>
 <body>
@@ -33,9 +33,9 @@
   </header>
 
   <!-- Workspace Split Layout -->
-  <div class="workspace no-print">
+  <div class="workspace">
     <!-- Left Editor Panel -->
-    <aside class="editor-panel">
+    <aside class="editor-panel no-print">
       <div class="editor-section" style="border-top: 3px solid #ea580c;">
         <h2 style="color: #f97316;">✉️ LCR Reminder Parameters (30-Day Lapse Notice)</h2>
         <div style="background: #fffbe6; border: 1px solid #ffe58f; padding: 12px; border-radius: 8px; color: #873800; font-size: 0.84rem; line-height: 1.45;">
@@ -375,9 +375,19 @@
       }
     }
 
+    function expandCaseTypeName(raw) {
+      const s = String(raw || '').trim();
+      const up = s.toUpperCase();
+      if (!s || up === 'FA') return 'First Appeal';
+      if (up === 'MA') return 'Misc. Appeal';
+      if (up === 'SA') return 'Second Appeal';
+      if (up === 'CA') return 'Civil Appeal';
+      return s;
+    }
+
     /* ── Master Record Auto-Fetch ────────────────────── */
     async function fetchArisingOutOfFromMaster(forceOverwrite = false) {
-      const caseType = (document.getElementById('rem_case_type')?.value || 'First Appeal').trim();
+      const caseType = expandCaseTypeName(document.getElementById('rem_case_type')?.value || 'First Appeal');
       const caseNo   = (document.getElementById('rem_case_no')?.value   || '').trim();
       const caseYear = (document.getElementById('rem_case_year')?.value || '').trim();
       const statusEl = document.getElementById('rem_lcFetchStatus');
@@ -458,8 +468,14 @@
       // 3. Seed first reference row from prev_date URL param (original LCR call date)
       let seedDate = '';
       if (urlParams.get('prev_date')) {
-        let dtStr = urlParams.get('prev_date');
-        if (dtStr.includes('T') || (dtStr.includes('-') && dtStr.length === 10)) {
+        let dtStr = urlParams.get('prev_date').trim();
+        const dmy = dtStr.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+        const ymd = dtStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (dmy) {
+          dtStr = `${dmy[1]}/${dmy[2]}/${dmy[3]}`;
+        } else if (ymd) {
+          dtStr = `${ymd[3]}/${ymd[2]}/${ymd[1]}`;
+        } else if (dtStr.includes('T')) {
           const dt = new Date(dtStr);
           if (!isNaN(dt.getTime())) dtStr = dt.toLocaleDateString('en-GB');
         }
@@ -487,12 +503,17 @@
       const remCourtOfTheInput = document.getElementById('rem_court_of_the');
       const remToTitle = document.getElementById('rem_to_title');
       const remToAddr = document.getElementById('rem_to_address');
-      if (remCourtOfTheInput && remToTitle && remToAddr) {
+      if (remToAddr) {
+        remToAddr.addEventListener('input', () => { remToAddr.dataset.userEdited = '1'; });
+      }
+      if (remCourtOfTheInput && remToTitle) {
         remCourtOfTheInput.addEventListener('input', () => {
           const val = remCourtOfTheInput.value;
           if (val) {
             remToTitle.value = val.trim();
-            remToAddr.value = '';
+            if (remToAddr && !remToAddr.dataset.userEdited && remToAddr.value.trim().toLowerCase() === 'patna') {
+              remToAddr.value = '';
+            }
             syncReminderFields();
           }
         });
@@ -512,8 +533,8 @@
       syncReminderFields();
     });
   </script>
-  <script src="../shared/db.js?v=10"></script>
-  <script src="../shared/case_urls.js?v=2"></script>
-  <script src="../shared/case_record_modal.js?v=3"></script>
+  <script src="../shared/db.js?v=11"></script>
+  <script src="../shared/case_urls.js?v=3"></script>
+  <script src="../shared/case_record_modal.js?v=4"></script>
   </body>
 </html>

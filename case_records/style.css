@@ -561,8 +561,9 @@ label {
 /* ── PRINT MEDIA STYLES ──────────────────────────────────── */
 @media print {
   .no-print { display: none !important; }
-  body { background: #fff !important; color: #000 !important; }
-  .table-card { border: none !important; box-shadow: none !important; }
+  html, body { background: #fff !important; color: #000 !important; min-height: 0 !important; height: auto !important; overflow: visible !important; }
+  .table-card { border: none !important; box-shadow: none !important; overflow: visible !important; }
+  .table-responsive { max-height: none !important; overflow: visible !important; }
   .data-table th, .data-table td { border-bottom: 1px solid #000 !important; color: #000 !important; padding: 6px 8px !important; }
   .data-table th { background: #f0f0f0 !important; }
   .hc-case-badge, .bundle-badge { background: none !important; border: none !important; color: #000 !important; font-weight: bold !important; padding: 0 !important; }
@@ -582,8 +583,15 @@ label {
     background: #fff !important;
     color: #000 !important;
     max-height: none !important;
+    overflow: visible !important;
     width: 100% !important;
     max-width: 100% !important;
+  }
+  body.printing-details-modal #detailsModalContent,
+  body.printing-details-modal #detailsModalContent *,
+  body.printing-details-modal #detailsModalContent div {
+    color: #000 !important;
+    background: transparent !important;
   }
 }
 

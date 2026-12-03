@@ -105,18 +105,27 @@ document.addEventListener('DOMContentLoaded', () => {
   async function fetchAll() {
     try {
       if (window.PortalDB) {
-        const [analyticsData, crData] = await Promise.all([
+        const results = await Promise.allSettled([
           window.PortalDB.getAnalytics(),
           window.PortalDB.getCaseRecords('id,case_no,case_year,appellant,respondent,lc_court,date_of_judgment,record_room_bundle_no,suit_value,dealing_assistant')
         ]);
-        lcrCalls    = analyticsData.lcr_calls    || [];
-        noticeForms = analyticsData.notice_forms || [];
-        directNotes = analyticsData.direct_notices || [];
-        causeLists  = analyticsData.cause_lists  || [];
-        fileTracking= analyticsData.file_tracking|| [];
-        compliances = analyticsData.compliances  || [];
-        crCount     = analyticsData.case_records_count || 0;
-        caseRecords = crData || [];
+        if (results[0].status === 'fulfilled' && results[0].value) {
+          const analyticsData = results[0].value;
+          lcrCalls     = analyticsData.lcr_calls      || [];
+          noticeForms  = analyticsData.notice_forms   || [];
+          directNotes  = analyticsData.direct_notices || [];
+          causeLists   = analyticsData.cause_lists    || [];
+          fileTracking = analyticsData.file_tracking  || [];
+          compliances  = analyticsData.compliances    || [];
+          crCount      = analyticsData.case_records_count || 0;
+        } else if (results[0].status === 'rejected') {
+          console.warn('getAnalytics failed:', results[0].reason);
+        }
+        if (results[1].status === 'fulfilled' && Array.isArray(results[1].value)) {
+          caseRecords = results[1].value;
+        } else if (results[1].status === 'rejected') {
+          console.warn('getCaseRecords failed:', results[1].reason);
+        }
       }
     } catch (e) {
       console.warn('Analytics API error:', e);
@@ -162,8 +171,8 @@ document.addEventListener('DOMContentLoaded', () => {
         label: 'Party Names (Appellant & Respondent)',
         icon: 'fa-users',
         color: '#22c55e',
-        count: caseRecords.filter(r => r.appellant && r.respondent).length || total,
-        note: 'Auto-seeded from master CASES_DB'
+        count: caseRecords.filter(r => r.appellant && r.respondent).length,
+        note: 'From Supabase Case Records & Master Registry'
       },
       {
         label: 'Lower Court Details',
@@ -228,10 +237,14 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderDecades() {
     const decades = buildDecades();
     const entries = Object.entries(decades).sort((a, b) => a[0].localeCompare(b[0]));
-    const max = Math.max(...entries.map(e => e[1]));
+    const max = Math.max(1, ...entries.map(e => e[1]));
 
     const container = document.getElementById('decadeChart');
     if (!container) return;
+    if (entries.length === 0) {
+      container.innerHTML = '<div style="color:var(--text-muted);padding:16px;">No case decade data available.</div>';
+      return;
+    }
 
     const colors = ['#3b82f6','#22c55e','#a855f7','#f59e0b','#14b8a6','#ef4444','#f97316','#6366f1'];
 
@@ -258,7 +271,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const total = all.reduce((s, d) => s + d.casesAllotted, 0);
 
     document.getElementById('daCountBadge').textContent =
-      `${all.filter(d => !d.name.includes('/')).length} Assistants`;
+      `${das.filter(d => !d.name.includes('/')).length} Assistants`;
 
     const now = Date.now();
     const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
@@ -330,21 +343,38 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    function parseClTimestamp(cl) {
+      const rawDate = cl?.date || cl?.header?.date || '';
+      if (rawDate) {
+        const s = String(rawDate).trim();
+        const months = { jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, oct:9, nov:10, dec:11 };
+        let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+        m = s.match(/^(\d{1,2})[-/]([A-Za-z]+)[-/](\d{4})$/);
+        if (m && months[m[2].slice(0, 3).toLowerCase()] !== undefined) {
+          return new Date(Number(m[3]), months[m[2].slice(0, 3).toLowerCase()], Number(m[1])).getTime();
+        }
+        m = s.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/);
+        if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+      }
+      return cl?.saved_at ? new Date(cl.saved_at).getTime() : NaN;
+    }
+
     causeLists.forEach(cl => {
-      if (cl.saved_at) {
-        const clTime = new Date(cl.saved_at).getTime();
+      const clTime = parseClTimestamp(cl);
+      if (!isNaN(clTime)) {
         const isListingForm = cl.header && cl.header.head_court;
 
         (cl.cases || []).forEach(c => {
           const caseKey = normalizeCaseKey(c.case_no || c.caseNo, c.case_year);
-          const da = getDaForCase(c.case_no || c.caseNo, c.case_year);
+          const da = (c.dealing_assistant || '').trim() || getDaForCase(c.case_no || c.caseNo, c.case_year);
           
           if (isListingForm) {
-            if (now - clTime <= SEVEN_DAYS) {
+            if (now - clTime <= SEVEN_DAYS && now - clTime >= -86400000) {
               addStat(da, 'listed7d', caseKey);
             }
           } else {
-            if (now - clTime <= THIRTY_DAYS) {
+            if (now - clTime <= THIRTY_DAYS && now - clTime >= -86400000) {
               addStat(da, 'printed30d', caseKey);
             }
           }
@@ -355,14 +385,19 @@ document.addEventListener('DOMContentLoaded', () => {
     fileTracking.forEach(ft => {
       // "In movement" means status is out, or it was moved recently
       if (ft.status === 'out' || (ft.timestamp && (now - new Date(ft.timestamp).getTime() <= SEVEN_DAYS))) {
-        const caseKey = normalizeCaseKey(ft.caseNo, null);
-        const da = (ft.assistant || '').trim() || getDaForCase(ft.caseNo, null);
+        const cleanedNo = String(ft.caseNo || '').replace(/^(?:FA|MA|SA|CA)\s*\/?\s*/i, '').trim();
+        const caseKey = normalizeCaseKey(cleanedNo, null);
+        const da = (ft.assistant || '').trim() || getDaForCase(cleanedNo, null);
         addStat(da, 'files7d', caseKey);
       }
     });
 
     const tbody = document.getElementById('daTableBody');
     if (!tbody) return;
+    if (das.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;color:var(--text-muted);padding:20px;">No Dealing Assistants match your search.</td></tr>';
+      return;
+    }
 
     tbody.innerHTML = das.map(d => {
       const pct = total > 0 ? ((d.casesAllotted / total) * 100).toFixed(1) : 0;
@@ -432,7 +467,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function esc(s) {
     if (!s) return '';
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   /* ── Event Listeners ──────────────────────────────────────── */

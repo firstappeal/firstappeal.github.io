@@ -170,8 +170,11 @@
     @media print {
       body { background: #fff !important; color: #000 !important; }
       .no-print { display: none !important; }
-      .panel { border: 1px solid #888 !important; background: #fff !important; break-inside: avoid; }
+      .panel { border: 1px solid #888 !important; background: #fff !important; }
       .panel-header { background: #f1f5f9 !important; color: #000 !important; }
+      .panel-header h2, .kpi-val, .kpi-lbl { color: #000 !important; }
+      .panel-link { display: none !important; }
+      .kpi-card { border: 1px solid #888 !important; background: #fff !important; color: #000 !important; }
       .panel-body { max-height: none !important; overflow: visible !important; }
       .desk-item { background: #fff !important; border: 1px solid #ccc !important; color: #000 !important; }
       .desk-sub, .case-link { color: #000 !important; }
@@ -268,13 +271,24 @@
   </main>
 
   <script src="../shared/cases_db.js?v=4"></script>
-  <script src="../shared/case_urls.js?v=2"></script>
+  <script src="../shared/case_urls.js?v=3"></script>
   <script>document.write('<script src="../shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script>document.write('<script src="../file_tracking/assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
-  <script src="../shared/db.js?v=10"></script>
+  <script src="../shared/db.js?v=11"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
+      try {
+        const storedCustomDa = localStorage.getItem('patna_custom_assistants_v1');
+        if (storedCustomDa && typeof ASSISTANTS_DB !== 'undefined') {
+          const parsedCustom = JSON.parse(storedCustomDa);
+          for (const [k, v] of Object.entries(parsedCustom)) {
+            if (v === null || v === '') delete ASSISTANTS_DB[k];
+            else ASSISTANTS_DB[k] = v;
+          }
+        }
+      } catch (e) {}
+
       const daSelect = document.getElementById('daSelect');
       let state = { compliances: [], updates: [], causelists: [], files: [], latestCl: null, latestClDate: '—' };
 
@@ -283,7 +297,9 @@
       }
 
       function normalizeKey(raw, yr) {
-        let c = String(raw || '').trim().toUpperCase().replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+        let c = String(raw || '').trim().toUpperCase()
+          .replace(/^(?:F\.?A\.?|M\.?A\.?|S\.?A\.?|C\.?A\.?|C\.?R\.?R\.?|C\.?REV|CRR|CR|FA|MA|SA|CA)\/?/i, '')
+          .trim();
         if (c.includes('/')) {
           const p = c.split('/');
           return p.length >= 2 ? `${p[0]}/${p[1]}` : c;
@@ -356,13 +372,28 @@
       }
 
       async function loadDeskData() {
-        if (!window.PortalDB) return;
-        const [comps, updates, cls, files] = await Promise.all([
-          window.PortalDB.getCompliances().catch(() => []),
-          window.PortalDB.getCaseUpdates().catch(() => []),
-          window.PortalDB.getCauseLists().catch(() => []),
-          window.PortalDB.getFileTracking().catch(() => [])
+        if (!window.PortalDB) {
+          ['panelCompliances', 'panelCauselist', 'panelUpdates', 'panelFiles'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = '<div class="empty-txt" style="color:#fca5a5;">Remote database adapter (PortalDB) unavailable. Please refresh.</div>';
+          });
+          return;
+        }
+        const results = await Promise.allSettled([
+          window.PortalDB.getCompliances(),
+          window.PortalDB.getCaseUpdates(),
+          window.PortalDB.getCauseLists(),
+          window.PortalDB.getFileTracking()
         ]);
+        const comps = results[0].status === 'fulfilled' ? (results[0].value || []) : [];
+        const updates = results[1].status === 'fulfilled' ? (results[1].value || []) : [];
+        const cls = results[2].status === 'fulfilled' ? (results[2].value || []) : [];
+        const files = results[3].status === 'fulfilled' ? (results[3].value || []) : [];
+        const failedPanels = [];
+        if (results[0].status === 'rejected') failedPanels.push('Compliances');
+        if (results[1].status === 'rejected') failedPanels.push('Case Updates');
+        if (results[2].status === 'rejected') failedPanels.push('Causelists');
+        if (results[3].status === 'rejected') failedPanels.push('File Tracking');
 
         const scraped = (cls || []).filter(l => !(l.header && l.header.head_court));
         const todayYmd = getComputerDateYmd();
@@ -371,13 +402,20 @@
         todayMatches.sort((a, b) => ((b.cases || []).length - (a.cases || []).length) || ((Number(b.id) || 0) - (Number(a.id) || 0)));
         const todayCl = todayMatches.length > 0 ? todayMatches[0] : null;
         state = {
-          compliances: comps || [],
-          updates: updates || [],
+          compliances: comps,
+          updates: updates,
           causelists: scraped,
-          files: files || [],
+          files: files,
           latestCl: todayCl,
           latestClDate: todayCl ? (todayCl.date || (todayCl.header && todayCl.header.date) || todayLabel) : todayLabel,
-          hasTodayRow: !!todayCl
+          hasTodayRow: !!todayCl,
+          loadErrors: {
+            comps: results[0].status === 'rejected',
+            updates: results[1].status === 'rejected',
+            cls: results[2].status === 'rejected',
+            files: results[3].status === 'rejected',
+          },
+          failedPanels
         };
         renderDesk();
       }
@@ -401,11 +439,18 @@
         today.setHours(0, 0, 0, 0);
 
         // 1. Compliances
+        const parseLocalDay = (str) => {
+          if (!str) return null;
+          const m = String(str).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+          if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+          const d = new Date(str);
+          return isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        };
         const pendingComps = state.compliances.filter(c => c.status !== 'complied' && matchesDa(c.dealing_assistant, c.case_no, c.case_year, da));
         let overdueCount = 0;
         const compHtml = pendingComps.map(c => {
-          const d = c.deadline ? new Date(c.deadline) : null;
-          const isOver = d && !isNaN(d.getTime()) && d < today;
+          const d = parseLocalDay(c.deadline);
+          const isOver = d && d < today;
           if (isOver) overdueCount++;
           const stUrl = safeStatusUrl(c.case_type, c.case_no, c.case_year);
           return `<div class="desk-item">
@@ -418,7 +463,9 @@
         }).join('');
         document.getElementById('kpiComp').textContent = pendingComps.length;
         document.getElementById('kpiOverdueComp').textContent = overdueCount;
-        document.getElementById('panelCompliances').innerHTML = compHtml || '<div class="empty-txt">No pending compliances for this selection.</div>';
+        document.getElementById('panelCompliances').innerHTML = state.loadErrors?.comps
+          ? '<div class="empty-txt" style="color:#fca5a5;">Failed loading compliances from remote database.</div>'
+          : (compHtml || '<div class="empty-txt">No pending compliances for this selection.</div>');
 
         // 2. Causelist Cases
         const clCases = (state.latestCl && Array.isArray(state.latestCl.cases))
@@ -438,34 +485,40 @@
             <div class="desk-sub">${esc(c.judge || 'Patna High Court Bench')}</div>
           </div>`;
         }).join('');
-        const emptyClMsg = state.hasTodayRow
-          ? (da
-              ? `No FA cases printed today (${esc(state.latestClDate)}) for ${esc(da)}.`
-              : `No FA cases printed for today (${esc(state.latestClDate)}).`)
-          : `No causelist printed for today (${esc(state.latestClDate)}) yet.`;
+        const emptyClMsg = state.loadErrors?.cls
+          ? '<span style="color:#fca5a5;">Failed loading causelist records from remote database.</span>'
+          : (state.hasTodayRow
+            ? (da
+                ? `No FA cases printed today (${esc(state.latestClDate)}) for ${esc(da)}.`
+                : `No FA cases printed for today (${esc(state.latestClDate)}).`)
+            : `No causelist printed for today (${esc(state.latestClDate)}) yet.`);
         document.getElementById('panelCauselist').innerHTML = clHtml || `<div class="empty-txt">${emptyClMsg}</div>`;
 
         // 3. Case Updates
         const daUpdates = state.updates.filter(u => matchesDa(u.dealing_assistant, u.case_no, u.case_year, da));
-        document.getElementById('kpiUpdates').textContent = daUpdates.length;
+        const activeDaUpdates = daUpdates.filter(u => u.status !== 'reviewed' && u.status !== 'registered_in_compliance');
+        document.getElementById('kpiUpdates').textContent = activeDaUpdates.length;
         const updHtml = daUpdates.slice(0, 30).map(u => {
           const stUrl = safeStatusUrl(u.case_type, u.case_no, u.case_year);
+          const caseLabel = u.case_key || (u.case_no && u.case_year ? `${u.case_no}/${u.case_year}` : (u.case_no || 'Case Update'));
           return `<div class="desk-item">
             <div class="desk-item-top">
-              <a class="case-link" href="${esc(stUrl)}" target="_blank" rel="noopener noreferrer">${esc(u.case_key || `${u.case_no}/${u.case_year}`)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>
-              <span class="pill ${u.has_directions ? 'pill-amber' : 'pill-purple'}">${esc(u.title || u.update_type)}</span>
+              <a class="case-link" href="${esc(stUrl)}" target="_blank" rel="noopener noreferrer">${esc(caseLabel)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+              <span class="pill ${u.has_directions ? 'pill-amber' : 'pill-purple'}">${esc(u.title || u.update_type || 'Update')}</span>
             </div>
             <div class="desk-sub"><strong>${esc(u.dealing_assistant || getAssistantFor(u.case_no, u.case_year) || 'Unassigned')}</strong> • ${esc((u.gemini_summary || u.details || '').slice(0, 140))}</div>
           </div>`;
         }).join('');
-        document.getElementById('panelUpdates').innerHTML = updHtml || '<div class="empty-txt">No new case updates for this selection.</div>';
+        document.getElementById('panelUpdates').innerHTML = state.loadErrors?.updates
+          ? '<div class="empty-txt" style="color:#fca5a5;">Failed loading case updates from remote database.</div>'
+          : (updHtml || '<div class="empty-txt">No new case updates for this selection.</div>');
 
         // 4. Physical Files Out
         const outFiles = state.files.filter(f => f.status === 'out' && matchesDa(f.assistant, f.caseNo, null, da));
         let agingCount = 0;
         const filesHtml = outFiles.map(f => {
-          const dt = f.date ? new Date(f.date) : null;
-          const daysOut = (dt && !isNaN(dt.getTime())) ? Math.max(0, Math.floor((today - dt) / 86400000)) : 0;
+          const dt = parseLocalDay(f.date);
+          const daysOut = dt ? Math.max(0, Math.floor((today - dt) / 86400000)) : 0;
           if (daysOut > 7) agingCount++;
           const parts = normalizeKey(f.caseNo, null).split('/');
           const stUrl = safeStatusUrl('FA', parts[0] || '', parts[1] || '');
@@ -479,7 +532,9 @@
         }).join('');
         document.getElementById('kpiFilesOut').textContent = outFiles.length;
         document.getElementById('kpiFilesAging').textContent = agingCount;
-        document.getElementById('panelFiles').innerHTML = filesHtml || '<div class="empty-txt">No physical files currently marked out.</div>';
+        document.getElementById('panelFiles').innerHTML = state.loadErrors?.files
+          ? '<div class="empty-txt" style="color:#fca5a5;">Failed loading file movements from remote database.</div>'
+          : (filesHtml || '<div class="empty-txt">No physical files currently marked out.</div>');
       }
 
       document.getElementById('copyBriefBtn').addEventListener('click', async () => {

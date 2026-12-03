@@ -34,6 +34,13 @@
     .timeline-item.status-missing { border-left: 4px solid #94a3b8; background: #f8fafc; color: #64748b; }
     .timeline-date { font-weight: 600; font-size: 0.9rem; }
     .timeline-desc { font-size: 0.85rem; }
+    .table-responsive { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .navbar, #caseSearch, #toastContainer, #clearDateFilterBtn { display: none !important; }
+      .card { box-shadow: none !important; border: 1px solid #ccc !important; }
+      .table-responsive { overflow: visible !important; }
+    }
   </style>
   <link rel="stylesheet" href="../shared/offline_icons.css">
 </head>
@@ -64,14 +71,16 @@
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
         <div>
           <h2 style="margin: 0 0 4px 0;">Detailed FA Cases Record</h2>
-          <p style="margin: 0; color: #64748b; font-size: 0.9rem;">Detailed list of all FA cases printed in the last 30 days.</p>
+          <p id="recordSubtitle" style="margin: 0; color: #64748b; font-size: 0.9rem;">Detailed list of all FA cases printed in the last 30 days.</p>
         </div>
-        <div>
-          <input type="text" id="caseSearch" placeholder="Search case (e.g. 122/1978)" style="padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; width: 250px; outline: none;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%;">
+          <button type="button" id="clearDateFilterBtn" class="btn" style="display:none;background:#e2e8f0;color:#1e293b;padding:7px 12px;font-size:0.82rem;">Show All Dates &times;</button>
+          <input type="text" id="caseSearch" placeholder="Search case (e.g. 122/1978)" style="padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; width: 250px; max-width: 100%; outline: none;">
         </div>
       </div>
 
 
+      <div class="table-responsive">
       <table>
         <thead>
           <tr>
@@ -85,6 +94,7 @@
           <tr><td colspan="4" style="text-align: center; color: #94a3b8;">Loading records...</td></tr>
         </tbody>
       </table>
+      </div>
     </div>
     
     <div style="font-size: 0.85rem; color: #64748b;">
@@ -94,9 +104,9 @@
 
   <div id="toastContainer"></div>
 
-  <script src="../shared/db.js?v=10"></script>
-  <script src="../shared/case_urls.js?v=2"></script>
+  <script src="../shared/db.js?v=11"></script>
+  <script src="../shared/case_urls.js?v=3"></script>
   <script>document.write('<script src="../file_tracking/assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
-  <script src="script.js?v=3"></script>
+  <script src="script.js?v=4"></script>
 </body>
 </html>

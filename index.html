@@ -12,7 +12,7 @@
       body { font-family: var(--font-ui); }
     </style>
     <link rel="stylesheet" href="shared/offline_icons.css?v=2">
-    <link rel="stylesheet" href="style.css?v=5">
+    <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
     <div class="portal-container">
@@ -239,8 +239,12 @@
         }
 
         function normalizeQuery(q) {
+            const trimmed = q.trim();
+            if (/^\d+\s+\d{4}$/.test(trimmed)) {
+                return trimmed.replace(/\s+/, '/').toLowerCase();
+            }
             // Convert natural "FA 152", "FA 152/2020", "MA 10", "SA 5 2020" to DB key format
-            return q.trim().replace(/^(FA|MA|CA|SA)\s+(\d+)(?:[\s/]+(\d+))?$/i, (_, type, no, yr) => {
+            return trimmed.replace(/^(FA|MA|CA|SA|CR)\s+(\d+)(?:[\s/]+(\d+))?$/i, (_, type, no, yr) => {
                 return yr ? `${type.toUpperCase()}/${no}/${yr}` : `${type.toUpperCase()}/${no}`;
             }).toLowerCase();
         }
@@ -263,7 +267,7 @@
             } else {
                 gResults.innerHTML = matches.map(([key, val]) => {
                     const parts = key.split('/');
-                    const label = parts.length === 3 ? `FA No. ${parts[1]} / ${parts[2]}` : key;
+                    const label = parts.length === 3 ? `${parts[0]} No. ${parts[1]} / ${parts[2]}` : key;
                     const caseUrl = `case_records/index.html?search=${encodeURIComponent(key)}`;
                     const rawStatusUrl = typeof getCaseStatusUrl === 'function' && parts.length === 3
                         ? getCaseStatusUrl(parts[0] || 'FA', parts[1], parts[2])
@@ -284,13 +288,13 @@
         }
 
         gInput.addEventListener('input', () => renderGlobalResults(gInput.value));
-        document.addEventListener('click', (e) => { if (!gInput.contains(e.target)) gResults.style.display = 'none'; });
+        document.addEventListener('click', (e) => { if (!gInput.contains(e.target) && !gResults.contains(e.target)) gResults.style.display = 'none'; });
     </script>
     <script>document.write('<script src="shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
     <script>document.write('<script src="shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
     <script src="shared/cases_db.js?v=4"></script>
-    <script src="shared/case_urls.js?v=2"></script>
-    <script src="shared/db.js?v=10"></script>
+    <script src="shared/case_urls.js?v=3"></script>
+    <script src="shared/db.js?v=11"></script>
 
     <!-- SYNC RECENT CASES FROM SUPABASE -->
     <script>
@@ -298,9 +302,11 @@
          if (typeof CASES_DB !== 'undefined' && window.PortalDB) {
              try {
                  const recentCases = await window.PortalDB.getRecentCaseRecords(1000);
+                 const codeMap = { 'First Appeal': 'FA', 'Misc. Appeal': 'MA', 'Second Appeal': 'SA', 'Civil Appeal': 'CA', 'Civil Review': 'C.REV', 'Civil Revision': 'CR' };
                  recentCases.forEach(c => {
                      if (c.case_no && c.case_year) {
-                         const key = `FA/${c.case_no}/${c.case_year}`;
+                         const code = codeMap[c.case_type] || (c.case_type && c.case_type.length <= 5 ? c.case_type.toUpperCase() : 'FA');
+                         const key = `${code}/${c.case_no}/${c.case_year}`;
                          if (!CASES_DB[key]) {
                              CASES_DB[key] = { appellant: c.appellant, respondent: c.respondent };
                          }
@@ -317,9 +323,15 @@
     <script>
       function parseDateToMidnight(dStr) {
         if (!dStr) return null;
-        const parts = dStr.split('-');
-        if (parts.length === 3) {
-          return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        const clean = String(dStr).split('T')[0].trim();
+        const parts = clean.split(/[-/]/);
+        if (parts.length === 3 && parts.every(p => /^\d+$/.test(p))) {
+          if (parts[0].length === 4) {
+            return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+          }
+          if (parts[2].length === 4) {
+            return new Date(parseInt(parts[2], 10), parseInt(parts[1], 10) - 1, parseInt(parts[0], 10));
+          }
         }
         const d = new Date(dStr);
         return isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -331,13 +343,20 @@
         const pendingBadge = document.getElementById('reminderPendingBadge');
         const pendingCountEl = document.getElementById('reminderPendingCount');
         const lapsedCountEl = document.getElementById('reminderLapsedCount');
-        if (!sec || !window.PortalDB) return;
+        if (!sec) return;
 
         let records = [];
         try {
-          records = await window.PortalDB.getCompliances();
+          if (window.PortalDB) {
+            records = await window.PortalDB.getCompliances();
+          } else if (typeof COMPLIANCES_DATA !== 'undefined' && Array.isArray(COMPLIANCES_DATA)) {
+            records = COMPLIANCES_DATA;
+          }
         } catch(e) {
           console.warn('Failed loading remote compliances for dashboard:', e);
+          if (typeof COMPLIANCES_DATA !== 'undefined' && Array.isArray(COMPLIANCES_DATA)) {
+            records = COMPLIANCES_DATA;
+          }
         }
 
         const pending = (records || []).filter(r => r.status !== 'complied');

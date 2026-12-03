@@ -46,6 +46,7 @@
       localStorage.setItem('phc_local_cases_db', JSON.stringify(localStore));
     } catch(e) {
       console.warn('Local cases cache sync error:', e);
+      try { localStorage.removeItem('phc_local_cases_db'); } catch(_) {}
     }
   }
 
@@ -73,7 +74,10 @@
           localStorage.setItem('phc_local_cases_db', JSON.stringify(savedLocal));
         }
       }
-    } catch(e) {}
+    } catch(e) {
+      console.warn('Clearing corrupted local cases cache:', e);
+      try { localStorage.removeItem('phc_local_cases_db'); } catch(_) {}
+    }
   }
   mergeLocalCases();
   if (typeof window !== 'undefined') {
@@ -87,6 +91,21 @@
   const CASE_UPD_PREFIX = '__PHC_CASE_UPDATE__:';
   const DISPATCH_STATUS_PREFIX = '__PHC_DISPATCH_STATUS__:';
   const DIRECT_NOTICE_EXTRA_PREFIX = '__PHC_DIRECT_EXTRA__:';
+  const OFFICIAL_LETTER_EXTRA_PREFIX = '__PHC_LETTER_EXTRA__:';
+
+  const ORDER_COMM_COLS = new Set([
+    'in_appeal_type', 'in_case_no', 'in_case_year', 'in_appellant', 'in_respondent'
+  ]);
+
+  const OFFICIAL_LETTER_COLS = new Set([
+    'letter_no', 'letter_date', 'sender_title', 'to_title', 'to_address',
+    'subject_text', 'salutation', 'closing', 'signatory', 'body_html'
+  ]);
+
+  function getLocalYmd() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
 
   const CASE_RECORDS_COLS = new Set([
     'case_type', 'case_no', 'case_year', 'appellant', 'respondent',
@@ -185,6 +204,18 @@
     return r.json();
   }
 
+  async function sbGetAll(table, params = '', pageSize = 1000, maxPages = 15) {
+    const out = [];
+    for (let page = 0; page < maxPages; page++) {
+      const sep = params ? '&' + params : '';
+      const rows = await sbGet(table, `limit=${pageSize}&offset=${page * pageSize}${sep}`);
+      if (!Array.isArray(rows) || rows.length === 0) break;
+      out.push(...rows);
+      if (rows.length < pageSize) break;
+    }
+    return out;
+  }
+
   async function sbInsert(table, body) {
     const r = await fetch(`${SUPA_URL}/rest/v1/${table}`, {
       method: 'POST',
@@ -241,41 +272,31 @@
     },
 
     async getCaseRecords(select = '*') {
-      const countResp = await fetch(
-        `${SUPA_URL}/rest/v1/case_records?select=id`,
-        { headers: { ...HEADERS, 'Prefer': 'count=exact', 'Range-Unit': 'items', 'Range': '0-0' } }
-      );
-      if (!countResp.ok) {
-        throw new Error(`GET case_records count failed: ${countResp.status}`);
-      }
-      const total = parseInt(countResp.headers.get('Content-Range')?.split('/')[1] || '0', 10);
-      if (isNaN(total)) {
-        throw new Error('Invalid Content-Range header from case_records count');
-      }
-      
+      const all = [];
+      let offset = 0;
       const limit = 1000;
-      const pages = Math.ceil(total / limit);
-      const promises = [];
-      
-      for (let i = 0; i < pages; i++) {
-        promises.push(
-          fetch(`${SUPA_URL}/rest/v1/case_records?select=${encodeURIComponent(select)}&order=id.desc&limit=${limit}&offset=${i * limit}`, {
-            headers: HEADERS
-          }).then(async r => {
-            if (!r.ok) throw new Error(`GET case_records failed: ${r.status}`);
-            return r.json();
-          })
+      for (let guard = 0; guard < 50; guard++) {
+        const r = await fetch(
+          `${SUPA_URL}/rest/v1/case_records?select=${encodeURIComponent(select)}&order=id.desc&limit=${limit}&offset=${offset}`,
+          { headers: { ...HEADERS, 'Prefer': 'count=exact' } }
         );
+        if (r.status === 416) break;
+        if (!r.ok) {
+          throw new Error(`GET case_records failed: ${r.status}`);
+        }
+        const batch = await r.json();
+        if (!Array.isArray(batch) || batch.length === 0) break;
+        all.push(...batch);
+        offset += batch.length;
+        const total = parseInt(r.headers.get('Content-Range')?.split('/')[1] || '', 10);
+        if (!isNaN(total) && offset >= total) break;
       }
-      
-      const results = await Promise.all(promises);
-      const flattened = results.flat();
-      syncToLocalCasesCache(flattened);
-      return flattened;
+      syncToLocalCasesCache(all);
+      return all;
     },
 
     async getRecentCaseRecords(limit = 1000) {
-      const r = await fetch(`${SUPA_URL}/rest/v1/case_records?select=case_no,case_year,appellant,respondent&order=created_at.desc&limit=${limit}`, {
+      const r = await fetch(`${SUPA_URL}/rest/v1/case_records?select=case_type,case_no,case_year,appellant,respondent&order=created_at.desc&limit=${limit}`, {
         headers: HEADERS
       });
       if (!r.ok) return [];
@@ -353,13 +374,13 @@
 
     async updateCaseRecord(id, body) {
       const { id: _ignoreId, created_at: _ignoreCreated, saved_at: _ignoreSaved, data_json: incomingJson, ...cleanBody } = (body || {});
-      let existingDataJson = {};
-      try {
-        const existingRows = await sbGet('case_records', `id=eq.${encodeURIComponent(id)}&select=data_json&limit=1`);
-        if (existingRows.length > 0 && existingRows[0].data_json && typeof existingRows[0].data_json === 'object') {
-          existingDataJson = existingRows[0].data_json;
-        }
-      } catch (e) {}
+      const existingRows = await sbGet('case_records', `id=eq.${encodeURIComponent(id)}&select=data_json&limit=1`);
+      if (!existingRows || existingRows.length === 0) {
+        throw new Error(`Case record #${id} not found in remote database.`);
+      }
+      const existingDataJson = (existingRows[0].data_json && typeof existingRows[0].data_json === 'object')
+        ? existingRows[0].data_json
+        : {};
 
       const mergedDataJson = {
         ...existingDataJson,
@@ -420,8 +441,8 @@
     // ── LCR CALLS ────────────────────────────────────────────
     async getLcrCalls() {
       const [rows, statusRows] = await Promise.all([
-        sbGet('lcr_calls', 'limit=1000'),
-        sbPartitionGetAll(DISPATCH_STATUS_PREFIX + 'lcr_').catch(() => [])
+        sbGetAll('lcr_calls', '', 1000, 10),
+        sbPartitionGetAll(DISPATCH_STATUS_PREFIX + 'lcr_', 1000).catch(() => [])
       ]);
       const statusMap = new Map();
       (statusRows || []).forEach(s => {
@@ -462,19 +483,22 @@
     },
 
     async updateLcrStatus(id, status, receivedDate = '', remarks = '') {
-      const recDate = status === 'received' ? (receivedDate || new Date().toISOString().split('T')[0]) : '';
+      const recDate = status === 'received' ? (receivedDate || getLocalYmd()) : '';
+      let columnUpdated = false;
       try {
-        return await sbUpdate('lcr_calls', { id }, { lcr_status: status });
+        await sbUpdate('lcr_calls', { id }, { lcr_status: status });
+        columnUpdated = true;
       } catch (err) {
         if (!isColumnMissingError(err) && !isTableMissingError(err)) throw err;
-        return sbPartitionUpsert(DISPATCH_STATUS_PREFIX, 'lcr_' + String(id), {
-          target_type: 'lcr',
-          target_id: String(id),
-          lcr_status: status,
-          received_date: recDate,
-          remarks: remarks || ''
-        });
       }
+      const part = await sbPartitionUpsert(DISPATCH_STATUS_PREFIX, 'lcr_' + String(id), {
+        target_type: 'lcr',
+        target_id: String(id),
+        lcr_status: status,
+        received_date: recDate,
+        remarks: remarks || ''
+      });
+      return columnUpdated ? { id, lcr_status: status, received_date: recDate, remarks: remarks || '' } : part;
     },
 
     async deleteLcrCall(id) {
@@ -493,7 +517,7 @@
 
     // ── NOTICE FORMS ─────────────────────────────────────────
     async getNoticeForms() {
-      const rows = await sbGet('notice_forms', 'or=(caseNo.is.null,caseNo.not.like.__PHC_*)&limit=500');
+      const rows = await sbGetAll('notice_forms', 'or=(caseNo.is.null,caseNo.not.like.__PHC_*)', 1000, 10);
       return rows
         .filter(r => !String(r.caseNo || '').startsWith('__PHC_'))
         .map(r => ({ ...(r.data || r.data_json || r), saved_at: r.created_at, id: r.id }));
@@ -511,7 +535,7 @@
       const nextData = {
         ...existingData,
         return_status: status,
-        returned_date: status === 'returned' ? (returnedDate || new Date().toISOString().split('T')[0]) : '',
+        returned_date: status === 'returned' ? (returnedDate || getLocalYmd()) : '',
         return_remarks: remarks || existingData.return_remarks || ''
       };
       return sbUpdate('notice_forms', { id: row.id }, { data: nextData });
@@ -520,8 +544,8 @@
     // ── DIRECT NOTICES ───────────────────────────────────────
     async getDirectNotices() {
       const [rows, extraRows] = await Promise.all([
-        sbGet('direct_notices', 'limit=500'),
-        sbPartitionGetAll(DIRECT_NOTICE_EXTRA_PREFIX, 500).catch(() => [])
+        sbGetAll('direct_notices', '', 1000, 10),
+        sbPartitionGetAll(DIRECT_NOTICE_EXTRA_PREFIX, 1000).catch(() => [])
       ]);
       const extraMap = new Map();
       (extraRows || []).forEach(ex => {
@@ -557,7 +581,7 @@
 
     // ── CAUSE LISTS ──────────────────────────────────────────
     async getCauseLists() {
-      const rows = await sbGet('cause_lists', 'limit=300');
+      const rows = await sbGetAll('cause_lists', '', 500, 10);
       return rows.map(r => ({
         id:         r.id,
         date:       r.date || (r.header && r.header.date) || '',
@@ -581,11 +605,13 @@
       return rows.length ? (rows[0].data || []) : [];
     },
 
-    async saveFileTracking(data, deletedIds = []) {
+    async saveFileTracking(data, deletedIds = [], touchedIds = null) {
       const existing = await sbGet('file_tracking_state', 'limit=1');
+      const deletedSet = new Set((deletedIds || []).map(String));
+      const touchedSet = touchedIds ? new Set(Array.from(touchedIds).map(String)) : null;
+
       if (existing.length > 0) {
         const remoteArr = Array.isArray(existing[0].data) ? existing[0].data : [];
-        const deletedSet = new Set((deletedIds || []).map(String));
         const mergedMap = new Map();
         remoteArr.forEach(item => {
           if (item && item.id != null && !deletedSet.has(String(item.id))) {
@@ -593,32 +619,47 @@
           }
         });
         (Array.isArray(data) ? data : []).forEach(item => {
-          if (item && item.id != null && !deletedSet.has(String(item.id))) {
-            mergedMap.set(String(item.id), item);
+          if (!item || item.id == null) return;
+          const sid = String(item.id);
+          if (deletedSet.has(sid)) return;
+          const remoteExisting = mergedMap.get(sid);
+          if (!remoteExisting) {
+            mergedMap.set(sid, item);
+          } else if (touchedSet) {
+            // Only overwrite items explicitly added/edited/toggled in this client session
+            if (touchedSet.has(sid)) mergedMap.set(sid, item);
+          } else {
+            const localTs = new Date(item.updated_at || item.timestamp || item.date || 0).getTime() || 0;
+            const remoteTs = new Date(remoteExisting.updated_at || remoteExisting.timestamp || remoteExisting.date || 0).getTime() || 0;
+            if (localTs >= remoteTs) mergedMap.set(sid, item);
           }
         });
         const merged = Array.from(mergedMap.values()).sort((a, b) => new Date(b.timestamp || b.date || 0) - new Date(a.timestamp || a.date || 0));
         await sbUpdate('file_tracking_state', { id: existing[0].id }, { data: merged });
         return merged;
       }
-      await sbInsert('file_tracking_state', { data: data });
-      return data;
+      const cleanInitial = (Array.isArray(data) ? data : [])
+        .filter(item => item && item.id != null && !deletedSet.has(String(item.id)))
+        .sort((a, b) => new Date(b.timestamp || b.date || 0) - new Date(a.timestamp || a.date || 0));
+      await sbInsert('file_tracking_state', { data: cleanInitial });
+      return cleanInitial;
     },
 
     // ── ORDER COMMUNICATIONS (REMOTE WITH AUTO-PARTITION) ────
     async getOrderCommunications() {
       try {
-        const rows = await sbGet('order_communications', 'limit=500');
+        const rows = await sbGetAll('order_communications', '', 500, 10);
         return rows.map(r => ({ ...(r.data_json || r), saved_at: r.created_at, id: r.id }));
       } catch (e) {
         if (!isTableMissingError(e)) throw e;
-        return sbPartitionGetAll(ORDER_COMM_PREFIX, 500);
+        return sbPartitionGetAll(ORDER_COMM_PREFIX, 1000);
       }
     },
 
     async insertOrderCommunication(body) {
+      const { row } = splitByColumns(body, ORDER_COMM_COLS);
       try {
-        return await sbInsert('order_communications', body);
+        return await sbInsert('order_communications', { ...row, data_json: body });
       } catch (e) {
         if (!isTableMissingError(e)) throw e;
         const id = body.id || ('oc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
@@ -647,10 +688,10 @@
         ).then(r => parseInt(r.headers.get('Content-Range')?.split('/')[1] || '0', 10)).catch(() => 0);
 
         const results = await Promise.allSettled([
-          sbGet('lcr_calls',           'limit=1000'),
-          sbGet('notice_forms',        'or=(caseNo.is.null,caseNo.not.like.__PHC_*)&limit=500'),
-          sbGet('direct_notices',      'limit=500'),
-          sbGet('cause_lists',         'limit=300'),
+          sbGetAll('lcr_calls', '', 1000, 10),
+          sbGetAll('notice_forms', 'or=(caseNo.is.null,caseNo.not.like.__PHC_*)', 1000, 10),
+          sbGetAll('direct_notices', '', 1000, 10),
+          sbGetAll('cause_lists', '', 500, 10),
           sbGet('file_tracking_state', 'limit=1'),
           countPromise
         ]);
@@ -700,13 +741,13 @@
 
       let remote = [];
       try {
-        const rows = await sbGet('compliances', 'limit=1000');
+        const rows = await sbGetAll('compliances', '', 1000, 10);
         remote = rows.map(r => ({ ...(r.data_json || r), id: r.id, created_at: r.created_at }));
       } catch (e) {
         if (!isTableMissingError(e)) throw e;
         // Fallback remote partition in existing live Supabase notice_forms table
         const prefixLike = encodeURIComponent(COMP_NOTICE_PREFIX + '*');
-        const rows = await sbGet('notice_forms', `caseNo=like.${prefixLike}&limit=1000`);
+        const rows = await sbGetAll('notice_forms', `caseNo=like.${prefixLike}`, 1000, 10);
         remote = rows.map(r => {
           const payload = (r.data && typeof r.data === 'object') ? r.data : {};
           const resolvedId = payload.id || String(r.caseNo || '').slice(COMP_NOTICE_PREFIX.length) || String(r.id);
@@ -728,7 +769,28 @@
       remote.forEach(item => {
         const key = String(item.id);
         const existing = map.get(key);
-        map.set(key, existing ? { ...existing, ...item } : item);
+        if (!existing) {
+          // If baseline min_date is set, ignore orphaned pre-baseline remote rows (unless manually uploaded upd_*)
+          const minDate = remoteMeta && remoteMeta.min_date ? String(remoteMeta.min_date) : '';
+          const detDate = String(item.date_detected || item.detected_at || '').slice(0, 10);
+          if (minDate && detDate && /^\d{4}-\d{2}-\d{2}$/.test(detDate) && detDate < minDate && !String(key).startsWith('upd_')) {
+            return;
+          }
+          map.set(key, item);
+        } else {
+          // Preserve rich static/local metadata and only apply non-empty remote fields & status overrides
+          const cleanRemote = {};
+          for (const [rk, rv] of Object.entries(item)) {
+            if (rv !== undefined && rv !== null && rv !== '') cleanRemote[rk] = rv;
+          }
+          map.set(key, {
+            ...existing,
+            ...cleanRemote,
+            dealing_assistant: existing.dealing_assistant || cleanRemote.dealing_assistant || '',
+            status: item.status || existing.status,
+            compliance_id: item.compliance_id || existing.compliance_id || null
+          });
+        }
       });
 
       const merged = Array.from(map.values()).sort((a, b) => new Date(b.created_at || b.order_date || 0) - new Date(a.created_at || a.order_date || 0));
@@ -801,7 +863,7 @@
       const nowIso = new Date().toISOString();
       const finalUpdates = { ...updates, updated_at: nowIso };
       if (finalUpdates.status === 'complied') {
-        finalUpdates.compliance_date = finalUpdates.compliance_date || nowIso.split('T')[0];
+        finalUpdates.compliance_date = finalUpdates.compliance_date || getLocalYmd();
         finalUpdates.completed_at = finalUpdates.completed_at || nowIso;
       }
 
@@ -810,12 +872,15 @@
         const base = (existingRows.length > 0) ? (existingRows[0].data_json || existingRows[0]) : {};
         const merged = { ...base, ...finalUpdates, id: String(id) };
         await sbUpdate('compliances', { id }, {
+          ...(finalUpdates.case_type !== undefined ? { case_type: finalUpdates.case_type } : {}),
           ...(finalUpdates.case_no !== undefined ? { case_no: finalUpdates.case_no } : {}),
           ...(finalUpdates.case_year !== undefined ? { case_year: finalUpdates.case_year } : {}),
           ...(finalUpdates.dealing_assistant !== undefined ? { dealing_assistant: finalUpdates.dealing_assistant } : {}),
           ...(finalUpdates.order_date !== undefined ? { order_date: finalUpdates.order_date } : {}),
           ...(finalUpdates.deadline !== undefined ? { deadline: finalUpdates.deadline } : {}),
           ...(finalUpdates.directions !== undefined ? { directions: finalUpdates.directions } : {}),
+          ...(finalUpdates.compliance_date !== undefined ? { compliance_date: finalUpdates.compliance_date } : {}),
+          ...(finalUpdates.compliance_remarks !== undefined ? { compliance_remarks: finalUpdates.compliance_remarks } : {}),
           ...(finalUpdates.status ? { status: finalUpdates.status } : {}),
           data_json: merged
         });
@@ -850,40 +915,65 @@
 
     // ── OFFICIAL LETTERS ─────────────────────────────────────
     async getOfficialLetters() {
-      const rows = await sbGet('official_letters', 'limit=500');
-      return rows.map(r => ({
-        id:          r.id,
-        letter_no:   r.letter_no   || '',
-        letter_date: r.letter_date || '',
-        sender_title:r.sender_title|| '',
-        to_title:    r.to_title    || '',
-        to_address:  r.to_address  || '',
-        subject_text:r.subject_text|| '',
-        salutation:  r.salutation  || '',
-        closing:     r.closing     || '',
-        signatory:   r.signatory   || '',
-        body_html:   r.body_html   || '',
-        saved_at:    r.created_at
-      }));
-    },
-
-    async insertOfficialLetter(body) {
-      return sbInsert('official_letters', {
-        letter_no:    body.letter_no    || '',
-        letter_date:  body.letter_date  || '',
-        sender_title: body.sender_title || '',
-        to_title:     body.to_title     || '',
-        to_address:   body.to_address   || '',
-        subject_text: body.subject_text || '',
-        salutation:   body.salutation   || '',
-        closing:      body.closing      || '',
-        signatory:    body.signatory    || '',
-        body_html:    body.body_html    || ''
+      const [rows, extraRows] = await Promise.all([
+        sbGetAll('official_letters', '', 500, 10),
+        sbPartitionGetAll(OFFICIAL_LETTER_EXTRA_PREFIX, 1000).catch(() => [])
+      ]);
+      const extraMap = new Map();
+      (extraRows || []).forEach(ex => {
+        if (ex && ex.id != null) extraMap.set(String(ex.id), ex);
+      });
+      return rows.map(r => {
+        const ex = extraMap.get(String(r.id));
+        const base = {
+          id:          r.id,
+          letter_no:   r.letter_no   || '',
+          letter_date: r.letter_date || '',
+          sender_title:r.sender_title|| '',
+          to_title:    r.to_title    || '',
+          to_address:  r.to_address  || '',
+          subject_text:r.subject_text|| '',
+          salutation:  r.salutation  || '',
+          closing:     r.closing     || '',
+          signatory:   r.signatory   || '',
+          body_html:   r.body_html   || '',
+          saved_at:    r.created_at
+        };
+        if (ex) {
+          const { id: _eid, created_at: _ec, saved_at: _es, updated_at: _eu, __partition: _ep, ...extraFields } = ex;
+          return { ...extraFields, ...base, id: r.id, saved_at: r.created_at };
+        }
+        return base;
       });
     },
 
+    async insertOfficialLetter(body) {
+      const { row, extra } = splitByColumns(body, OFFICIAL_LETTER_COLS);
+      const safeRow = {
+        letter_no:    row.letter_no    || '',
+        letter_date:  row.letter_date  || '',
+        sender_title: row.sender_title || '',
+        to_title:     row.to_title     || '',
+        to_address:   row.to_address   || '',
+        subject_text: row.subject_text || '',
+        salutation:   row.salutation   || '',
+        closing:      row.closing      || '',
+        signatory:    row.signatory    || '',
+        body_html:    row.body_html    || ''
+      };
+      const res = await sbInsert('official_letters', safeRow);
+      const inserted = Array.isArray(res) ? res[0] : res;
+      if (inserted && inserted.id != null && Object.keys(extra).length > 0) {
+        await sbPartitionUpsert(OFFICIAL_LETTER_EXTRA_PREFIX, String(inserted.id), extra)
+          .catch(err => console.warn('Official letter extra metadata sync warning:', err));
+      }
+      return Array.isArray(res) ? res.map(r => ({ ...extra, ...r })) : { ...extra, ...res };
+    },
+
     async deleteOfficialLetter(id) {
-      return sbDelete('official_letters', { id });
+      await sbDelete('official_letters', { id });
+      sbPartitionDelete(OFFICIAL_LETTER_EXTRA_PREFIX, String(id)).catch(() => {});
+      return true;
     },
 
     // ── CASE UPDATES (REMOTE-FIRST SYNC) ─────────────────────
@@ -955,7 +1045,28 @@
       remote.forEach(item => {
         const key = String(item.id);
         const existing = map.get(key);
-        map.set(key, existing ? { ...existing, ...item } : item);
+        if (!existing) {
+          // If baseline min_date is set, ignore orphaned pre-baseline remote rows (unless manually uploaded upd_*)
+          const minDate = remoteMeta && remoteMeta.min_date ? String(remoteMeta.min_date) : '';
+          const detDate = String(item.date_detected || item.detected_at || '').slice(0, 10);
+          if (minDate && detDate && /^\d{4}-\d{2}-\d{2}$/.test(detDate) && detDate < minDate && !String(key).startsWith('upd_')) {
+            return;
+          }
+          map.set(key, item);
+        } else {
+          // Preserve rich static/local metadata and only apply non-empty remote fields & status overrides
+          const cleanRemote = {};
+          for (const [rk, rv] of Object.entries(item)) {
+            if (rv !== undefined && rv !== null && rv !== '') cleanRemote[rk] = rv;
+          }
+          map.set(key, {
+            ...existing,
+            ...cleanRemote,
+            dealing_assistant: existing.dealing_assistant || cleanRemote.dealing_assistant || '',
+            status: item.status || existing.status,
+            compliance_id: item.compliance_id || existing.compliance_id || null
+          });
+        }
       });
 
       const merged = Array.from(map.values()).sort((a,b) => {
@@ -1027,26 +1138,41 @@
       try {
         const rows = await sbGet('case_updates', `id=eq.${encodeURIComponent(id)}&limit=1`);
         if (rows.length > 0) {
+          const existingRemote = (rows[0].data_json && typeof rows[0].data_json === 'object') ? rows[0].data_json : {};
+          const mergedRemote = { ...existingRemote, ...(updated || {}), ...patchObj, id: String(id) };
           await sbUpdate('case_updates', { id }, {
             status: newStatus,
-            data_json: updated || patchObj
+            data_json: mergedRemote
           });
+          updated = mergedRemote;
         } else {
+          let staticFallback = null;
+          const sData = (typeof window !== 'undefined' && Array.isArray(window.CASE_UPDATES_DATA))
+            ? window.CASE_UPDATES_DATA
+            : (typeof CASE_UPDATES_DATA !== 'undefined' && Array.isArray(CASE_UPDATES_DATA) ? CASE_UPDATES_DATA : []);
+          if (sData.length) staticFallback = sData.find(x => String(x.id) === String(id)) || null;
+          const mergedNew = { ...(staticFallback || {}), ...(updated || {}), id: String(id), ...patchObj };
           await sbInsert('case_updates', {
             id: String(id),
-            case_type: (updated && updated.case_type) || 'First Appeal',
-            case_no: (updated && updated.case_no) || '',
-            case_year: (updated && updated.case_year) || '',
-            update_type: (updated && updated.update_type) || 'order',
-            title: (updated && updated.title) || '',
-            details: (updated && updated.details) || '',
+            case_type: mergedNew.case_type || 'First Appeal',
+            case_no: mergedNew.case_no || '',
+            case_year: mergedNew.case_year || '',
+            update_type: mergedNew.update_type || 'order',
+            title: mergedNew.title || '',
+            details: mergedNew.details || '',
             status: newStatus,
-            data_json: updated || { id: String(id), ...patchObj }
+            data_json: mergedNew
           });
+          updated = mergedNew;
         }
       } catch(e) {
         if (isTableMissingError(e)) {
-          await sbPartitionUpsert(CASE_UPD_PREFIX, String(id), updated || patchObj);
+          let staticFallback = null;
+          const sData = (typeof window !== 'undefined' && Array.isArray(window.CASE_UPDATES_DATA))
+            ? window.CASE_UPDATES_DATA
+            : (typeof CASE_UPDATES_DATA !== 'undefined' && Array.isArray(CASE_UPDATES_DATA) ? CASE_UPDATES_DATA : []);
+          if (sData.length) staticFallback = sData.find(x => String(x.id) === String(id)) || null;
+          updated = await sbPartitionUpsert(CASE_UPD_PREFIX, String(id), { ...(staticFallback || {}), ...(updated || {}), ...patchObj });
         } else {
           throw e;
         }

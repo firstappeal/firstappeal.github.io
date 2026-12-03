@@ -822,10 +822,13 @@ body {
         box-shadow: none;
         padding: 0;
         margin: 0;
+        overflow: visible !important;
     }
 
-    .analytics-table-container {
+    .analytics-table-container, .table-responsive {
         border: 1px solid #000000;
+        max-height: none !important;
+        overflow: visible !important;
     }
 
     .analytics-table th,

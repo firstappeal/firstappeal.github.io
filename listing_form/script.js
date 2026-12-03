@@ -144,7 +144,11 @@ let CASE_WARNING_FLAGS = new Map();
 
 function normalizeListingKey(raw) {
   const primary = String(raw || '').split(/\bwith\b/i)[0].trim();
-  const c = primary.toUpperCase().replace(/\s+/g, '').replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
+  const c = primary
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .replace(/^(?:F\.?A\.?|M\.?A\.?|S\.?A\.?|C\.?A\.?|C\.?R\.?|FA|MA|SA|CA|CR)(?:NO\.?)?\/?/i, '')
+    .trim();
   const m = c.match(/^(\d+)\/(\d{4})/);
   return m ? `${m[1]}/${m[2]}` : c;
 }
@@ -353,7 +357,8 @@ function closeAllSuggestions() {
 // ── Rule Engine: Allocate Judge based on Heading & Year ───────────
 function evaluateJudge(heading, caseNoYear) {
   let year = NaN;
-  const parts = caseNoYear.split('/');
+  const primary = String(caseNoYear || '').split(/\bwith\b/i)[0].trim();
+  const parts = primary.split('/');
   if (parts.length > 0) {
     const lastPart = parts[parts.length - 1];
     year = parseInt(lastPart, 10);
@@ -397,7 +402,7 @@ function recalculateAllAllocatedJudges() {
   rows.forEach(row => {
     const judgeSelect = row.querySelector('.judge-field');
     // If user has not manually overridden, auto-recalculate
-    if (judgeSelect) {
+    if (judgeSelect && !row.dataset.manualJudge) {
       const heading = row.querySelector('.heading-field').value;
       const caseNo = row.querySelector('.case-no-field').value;
       const allocatedJudge = evaluateJudge(heading, caseNo);
@@ -461,19 +466,19 @@ function addNewRow(data = {}) {
   tr.innerHTML = `
     <td class="serial-number" style="text-align: center; font-weight: 600; color: #475569; vertical-align: middle;"></td>
     <td style="text-align: center; font-weight: 600; color: #334155; vertical-align: middle;">
-      <span class="nature-label">${natureVal}</span>
-      <input type="hidden" class="nature-field" value="${natureVal}" />
+      <span class="nature-label">${escPrintHtml(natureVal)}</span>
+      <input type="hidden" class="nature-field" value="${escPrintHtml(natureVal)}" />
     </td>
     <td class="autocomplete-cell">
-      <input type="text" class="cell-input case-no-field" value="${caseNoVal}" placeholder="जैसे: 47/2024" autocomplete="off" />
+      <input type="text" class="cell-input case-no-field" value="${escPrintHtml(caseNoVal)}" placeholder="जैसे: 47/2024" autocomplete="off" />
       <div class="suggestions-list" style="display: none;"></div>
       <div class="lf-warn-strip no-print" style="display:none;"></div>
     </td>
     <td>
-      <input type="text" class="cell-input appellant-field" value="${appellantVal}" oninput="syncPrintTable()" />
+      <input type="text" class="cell-input appellant-field" value="${escPrintHtml(appellantVal)}" oninput="syncPrintTable()" />
     </td>
     <td>
-      <input type="text" class="cell-input assistant-field" value="${assistantVal}" oninput="syncPrintTable()" />
+      <input type="text" class="cell-input assistant-field" value="${escPrintHtml(assistantVal)}" oninput="syncPrintTable()" />
     </td>
     <td>
       <select class="cell-input heading-field" onchange="handleHeadingChange(this)">
@@ -485,7 +490,7 @@ function addNewRow(data = {}) {
       </select>
     </td>
     <td>
-      <input type="text" class="cell-input direction-field" value="${directionVal}" oninput="syncPrintTable()" />
+      <input type="text" class="cell-input direction-field" value="${escPrintHtml(directionVal)}" oninput="syncPrintTable()" />
     </td>
     <td>
       <select class="cell-input remarks-field" onchange="syncPrintTable()">
@@ -497,7 +502,7 @@ function addNewRow(data = {}) {
     </td>
     <td>
       <select class="cell-input judge-field" onchange="handleJudgeManualChange(this)">
-        ${JUDGES.map(j => `<option value="${j}" ${j === allocatedJudge ? 'selected' : ''}>${j}</option>`).join('')}
+        ${JUDGES.map(j => `<option value="${escPrintHtml(j)}" ${j === allocatedJudge ? 'selected' : ''}>${escPrintHtml(j)}</option>`).join('')}
       </select>
     </td>
     <td style="text-align: center; vertical-align: middle;">
@@ -525,7 +530,7 @@ function addNewRow(data = {}) {
   // If judge was explicitly provided, mark as manual so rule re-calculation doesn't overwrite it
   if (effectiveJudge && JUDGES.includes(effectiveJudge)) {
     judgeSelect.value = effectiveJudge;
-    
+    tr.dataset.manualJudge = '1';
   }
   
   let activeIndex = -1;
@@ -934,7 +939,7 @@ function renderJudgesSettings() {
       const li = document.createElement('li');
       li.style.cssText = "display: flex; justify-content: space-between; align-items: center; background: #f1f5f9; padding: 6px 10px; border-radius: 4px; font-size: 0.8rem; font-weight: 500;";
       li.innerHTML = `
-        <span>${index + 1}. ${judge}</span>
+        <span>${index + 1}. ${escPrintHtml(judge)}</span>
         <button type="button" class="btn btn-danger-outline" style="padding: 2px 6px; font-size: 0.7rem;" onclick="deleteJudge(${index})">❌</button>
       `;
       ul.appendChild(li);
@@ -1018,7 +1023,7 @@ function renderJudgesPreview(judgesList) {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td style="text-align: center; font-weight: 600; color: var(--text-muted);">${idx + 1}</td>
-      <td style="font-weight: 500; color: var(--text-main);">${j}</td>
+      <td style="font-weight: 500; color: var(--text-main);">${escPrintHtml(j)}</td>
     `;
     tbody.appendChild(tr);
   });
@@ -1219,12 +1224,12 @@ function renderRulesSettings() {
             <option value=">=" ${rule.operator === '>=' ? 'selected' : ''}>&ge;</option>
             <option value="=" ${rule.operator === '=' ? 'selected' : ''}>=</option>
           </select>
-          <input type="number" class="cell-input rule-year" style="padding: 4px; width: 70px; ${rule.operator === 'any' ? 'display:none;' : ''}" value="${rule.year}" placeholder="Year" onchange="updateRule(${index}, 'year', this.value)" />
+          <input type="number" class="cell-input rule-year" style="padding: 4px; width: 70px; ${rule.operator === 'any' ? 'display:none;' : ''}" value="${escPrintHtml(rule.year)}" placeholder="Year" onchange="updateRule(${index}, 'year', this.value)" />
         </div>
       </td>
       <td>
         <select class="cell-input rule-judge" style="padding: 4px;" onchange="updateRule(${index}, 'judge', this.value)">
-          ${JUDGES.map(j => `<option value="${j}" ${j === rule.judge ? 'selected' : ''}>${j}</option>`).join('')}
+          ${JUDGES.map(j => `<option value="${escPrintHtml(j)}" ${j === rule.judge ? 'selected' : ''}>${escPrintHtml(j)}</option>`).join('')}
         </select>
       </td>
       <td style="text-align: center;">
@@ -1420,8 +1425,9 @@ async function handlePdfUpload(event) {
     if (caseMatches.length > 0) {
       for (let i = 0; i < caseMatches.length; i++) {
         const item = caseMatches[i];
-        if (seenCaseNos.has(item.caseNo)) continue;
-        seenCaseNos.add(item.caseNo);
+        const dedupKey = `${String(item.nature || 'FA').toUpperCase()}|${item.caseNo}`;
+        if (seenCaseNos.has(dedupKey)) continue;
+        seenCaseNos.add(dedupKey);
 
         const start = item.index;
         const end = (i + 1 < caseMatches.length) ? caseMatches[i + 1].index : nonCfText.length;
@@ -1630,12 +1636,13 @@ async function viewCloudLists() {
       const dateStr = item.header?.date || item.date || (item.created_at ? item.created_at.split('T')[0] : '—');
       const count = Array.isArray(item.cases) ? item.cases.length : 0;
       const saved = item.created_at ? new Date(item.created_at).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' }) : '—';
+      const safeId = escPrintHtml(String(item.id));
       return `<tr style="border-bottom:1px solid rgba(51,65,85,0.5);">
-        <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="window._loadCauseListById(${item.id})">${dateStr}</td>
-        <td style="padding:10px 14px;color:#f8fafc;cursor:pointer;" onclick="window._loadCauseListById(${item.id})">${count} cases</td>
-        <td style="padding:10px 14px;color:#94a3b8;white-space:nowrap;cursor:pointer;" onclick="window._loadCauseListById(${item.id})">${saved}</td>
+        <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="window._loadCauseListById('${safeId}')">${escPrintHtml(dateStr)}</td>
+        <td style="padding:10px 14px;color:#f8fafc;cursor:pointer;" onclick="window._loadCauseListById('${safeId}')">${count} cases</td>
+        <td style="padding:10px 14px;color:#94a3b8;white-space:nowrap;cursor:pointer;" onclick="window._loadCauseListById('${safeId}')">${escPrintHtml(saved)}</td>
         <td style="padding:6px 10px;text-align:center;">
-          <button onclick="window._deleteCauseList(${item.id})" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;transition:background 0.2s;" onmouseover="this.style.background='#991b1b'" onmouseout="this.style.background='#7f1d1d'">🗑 Delete</button>
+          <button onclick="window._deleteCauseList('${safeId}')" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;transition:background 0.2s;" onmouseover="this.style.background='#991b1b'" onmouseout="this.style.background='#7f1d1d'">🗑 Delete</button>
         </td>
       </tr>`;
     }).join('');
@@ -1672,7 +1679,7 @@ async function viewCloudLists() {
   document.getElementById('_closeCauseModal').addEventListener('click', () => overlay.remove());
 
   window._loadCauseListById = function(id) {
-    const listData = allCauseLists.find(l => l.id === id);
+    const listData = allCauseLists.find(l => String(l.id) === String(id));
     if (!listData) return;
     if (listData.header) {
       document.getElementById('head_court').value = listData.header.head_court || '';
@@ -1704,6 +1711,7 @@ async function viewCloudLists() {
               }
             }
             judgeSelect.value = targetJudge;
+            lastRow.dataset.manualJudge = '1';
           }
         }
       });
@@ -1718,18 +1726,19 @@ async function viewCloudLists() {
     try {
       if (window.PortalDB && typeof window.PortalDB.deleteCauseList === 'function') {
         await window.PortalDB.deleteCauseList(id);
-        allCauseLists = allCauseLists.filter(l => l.id !== id);
+        allCauseLists = allCauseLists.filter(l => String(l.id) !== String(id));
         const tbody = document.getElementById('_causeListTbody');
         if (tbody) tbody.innerHTML = allCauseLists.map(item => {
           const dateStr = item.header?.date || item.date || '—';
           const count = Array.isArray(item.cases) ? item.cases.length : 0;
           const saved = item.created_at ? new Date(item.created_at).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' }) : '—';
+          const safeId = escPrintHtml(String(item.id));
           return `<tr style="border-bottom:1px solid rgba(51,65,85,0.5);">
-            <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="window._loadCauseListById(${item.id})">${dateStr}</td>
-            <td style="padding:10px 14px;color:#f8fafc;cursor:pointer;" onclick="window._loadCauseListById(${item.id})">${count} cases</td>
-            <td style="padding:10px 14px;color:#94a3b8;white-space:nowrap;cursor:pointer;" onclick="window._loadCauseListById(${item.id})">${saved}</td>
+            <td style="padding:10px 14px;font-weight:700;color:#60a5fa;cursor:pointer;" onclick="window._loadCauseListById('${safeId}')">${escPrintHtml(dateStr)}</td>
+            <td style="padding:10px 14px;color:#f8fafc;cursor:pointer;" onclick="window._loadCauseListById('${safeId}')">${count} cases</td>
+            <td style="padding:10px 14px;color:#94a3b8;white-space:nowrap;cursor:pointer;" onclick="window._loadCauseListById('${safeId}')">${escPrintHtml(saved)}</td>
             <td style="padding:6px 10px;text-align:center;">
-              <button onclick="window._deleteCauseList(${item.id})" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;" onmouseover="this.style.background='#991b1b'" onmouseout="this.style.background='#7f1d1d'">🗑 Delete</button>
+              <button onclick="window._deleteCauseList('${safeId}')" style="background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:0.8rem;" onmouseover="this.style.background='#991b1b'" onmouseout="this.style.background='#7f1d1d'">🗑 Delete</button>
             </td>
           </tr>`;
         }).join('');
@@ -1805,7 +1814,7 @@ async function searchCaseHistory() {
     const matches = Array.from(latestMatches.values());
 
     if (matches.length === 0) {
-      resultsContainer.innerHTML = `<div style="text-align: center; color: #d93025; font-weight: bold; padding: 15px;">कोई रिकॉर्ड नहीं मिला। (No records found for '${searchInput}')</div>`;
+      resultsContainer.innerHTML = `<div style="text-align: center; color: #d93025; font-weight: bold; padding: 15px;">कोई रिकॉर्ड नहीं मिला। (No records found for '${escPrintHtml(searchInput)}')</div>`;
     } else {
       let html = `<table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 14px;">
                     <thead>
@@ -1819,15 +1828,16 @@ async function searchCaseHistory() {
                     <tbody>`;
       matches.forEach(m => {
         const statusUrl = typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', m.exactCaseNo) : 'https://patnahighcourt.gov.in/';
+        const safeHref = /^https?:\/\//i.test(statusUrl) ? escPrintHtml(statusUrl) : 'https://patnahighcourt.gov.in/';
         html += `<tr style="border-bottom: 1px solid #eee;">
-                   <td style="padding: 10px; font-weight: bold; color: #1a73e8; white-space: nowrap;">${m.date}</td>
+                   <td style="padding: 10px; font-weight: bold; color: #1a73e8; white-space: nowrap;">${escPrintHtml(m.date)}</td>
                    <td style="padding: 10px;">
-                     <a href="${statusUrl}" target="_blank" rel="noopener noreferrer" style="color:#1a73e8; font-weight:700; text-decoration:none;" title="Open official Patna High Court Case Status in new tab">
-                       ${m.exactCaseNo} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em; margin-left:3px;"></i>
+                     <a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="color:#1a73e8; font-weight:700; text-decoration:none;" title="Open official Patna High Court Case Status in new tab">
+                       ${escPrintHtml(m.exactCaseNo)} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.7em; margin-left:3px;"></i>
                      </a>
                    </td>
-                   <td style="padding: 10px;">${m.heading}</td>
-                   <td style="padding: 10px;">${m.judge}</td>
+                   <td style="padding: 10px;">${escPrintHtml(m.heading)}</td>
+                   <td style="padding: 10px;">${escPrintHtml(m.judge)}</td>
                  </tr>`;
       });
       html += `</tbody></table>`;

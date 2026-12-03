@@ -71,7 +71,8 @@ function syncFields() {
       const lNo = document.getElementById('letter_no')?.value.trim() || '………';
       const lDate = document.getElementById('letter_date')?.value.trim() || '………… 20……';
       const sig = document.getElementById('signatory')?.value.trim() || 'Assistant Registrar';
-      
+
+      endorsementBlock.querySelectorAll('.sync_letter_no').forEach(el => el.textContent = lNo);
       endorsementBlock.querySelectorAll('.sync_letter_date').forEach(el => el.textContent = lDate);
       endorsementBlock.querySelectorAll('.sync_signatory').forEach(el => el.textContent = sig);
     }
@@ -317,7 +318,7 @@ function replacePatternInBody(root, matchStr, caseNo, caseYear, parties) {
   let node = walker.nextNode();
   while (node) { textNodes.push(node); node = walker.nextNode(); }
 
-  let changed = false;
+  let anyChanged = false;
   for (const tn of textNodes) {
     if (!needle.test(tn.textContent)) continue;
     needle.lastIndex = 0;
@@ -328,30 +329,29 @@ function replacePatternInBody(root, matchStr, caseNo, caseYear, parties) {
     const frag   = document.createDocumentFragment();
     let lastIdx  = 0;
     let mm;
+    let nodeChanged = false;
     needle.lastIndex = 0;
     while ((mm = needle.exec(text)) !== null) {
-      // Text before match
       if (mm.index > lastIdx) {
         frag.appendChild(document.createTextNode(text.slice(lastIdx, mm.index)));
       }
-      // Canonical form + parties in bold
       const canonical = `FA No. ${caseNo}/${caseYear} `;
       frag.appendChild(document.createTextNode(canonical));
       const strong = document.createElement('strong');
       strong.textContent = `(${parties})`;
       frag.appendChild(strong);
       lastIdx = mm.index + mm[0].length;
-      changed = true;
+      nodeChanged = true;
     }
     if (lastIdx < text.length) {
       frag.appendChild(document.createTextNode(text.slice(lastIdx)));
     }
-    if (changed) {
+    if (nodeChanged) {
       parent.replaceChild(frag, tn);
-      break; // one node at a time to avoid walker invalidation
+      anyChanged = true;
     }
   }
-  return changed;
+  return anyChanged;
 }
 
 // ── Toast notification ─────────────────────────────────────────
@@ -448,6 +448,15 @@ function formatSavedDate(iso) {
        + ' ' + d.toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit' });
 }
 
+function escOl(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderLettersModal(filter = '') {
   const tbody  = document.getElementById('lettersModalBody');
   const count  = document.getElementById('lettersModalCount');
@@ -473,25 +482,26 @@ function renderLettersModal(filter = '') {
 
   tbody.innerHTML = rows.map(l => {
     const isLocal = typeof l.id === 'string' && l.id.startsWith('local_');
+    const safeId = escOl(l.id);
     return `
     <tr style="border-bottom:1px solid var(--border-slate);transition:background 0.15s;"
         onmouseover="this.style.background='rgba(201,162,39,0.06)'"
         onmouseout="this.style.background=''">
-      <td style="padding:10px 14px;color:var(--text-light);font-weight:600;">${l.letter_no || '<span style="color:var(--text-muted)">—</span>'}</td>
-      <td style="padding:10px 14px;color:var(--text-light);">${l.to_title || '<span style="color:var(--text-muted)">—</span>'}<br>
-        <small style="color:var(--text-muted);">${l.to_address || ''}</small></td>
+      <td style="padding:10px 14px;color:var(--text-light);font-weight:600;">${l.letter_no ? escOl(l.letter_no) : '<span style="color:var(--text-muted)">—</span>'}</td>
+      <td style="padding:10px 14px;color:var(--text-light);">${l.to_title ? escOl(l.to_title) : '<span style="color:var(--text-muted)">—</span>'}<br>
+        <small style="color:var(--text-muted);">${escOl(l.to_address || '')}</small></td>
       <td style="padding:10px 14px;color:var(--text-light);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
-          title="${l.subject_text}">${l.subject_text || '<span style="color:var(--text-muted)">—</span>'}</td>
+          title="${escOl(l.subject_text)}">${l.subject_text ? escOl(l.subject_text) : '<span style="color:var(--text-muted)">—</span>'}</td>
       <td style="padding:10px 14px;color:var(--text-muted);white-space:nowrap;font-size:0.78rem;">
-        ${formatSavedDate(l.saved_at)}
+        ${escOl(formatSavedDate(l.saved_at))}
         ${isLocal ? '<span style="margin-left:4px;padding:2px 4px;background:#475569;border-radius:4px;font-size:0.65rem;color:#fff;">Local</span>' : ''}
       </td>
       <td style="padding:10px 14px;text-align:center;white-space:nowrap;">
-        <button onclick="loadLetter('${l.id}')"
+        <button onclick="loadLetter('${safeId}')"
           style="background:var(--gold-primary);color:var(--navy-dark);border:none;padding:5px 14px;border-radius:6px;font-weight:700;cursor:pointer;font-size:0.8rem;margin-right:6px;">
           📂 Load
         </button>
-        <button onclick="deleteOfficialLetter('${l.id}', this)"
+        <button onclick="deleteOfficialLetter('${safeId}', this)"
           style="background:#d9534f;color:#fff;border:none;padding:5px 12px;border-radius:6px;font-weight:700;cursor:pointer;font-size:0.8rem;">
           🗑
         </button>
@@ -621,8 +631,12 @@ function clearAllFields() {
   document.getElementById('salutation').value   = 'Sir/Madam,';
   document.getElementById('closing').value      = 'Yours faithfully,';
   document.getElementById('signatory').value    = 'Assistant Registrar';
+  const optEndorsement = document.getElementById('opt_endorsement');
+  if (optEndorsement) optEndorsement.checked = false;
   const bodyEl = document.getElementById('p_body');
   if (bodyEl) bodyEl.innerHTML = '';
+  const copyToEl = document.getElementById('p_copy_to');
+  if (copyToEl) copyToEl.innerHTML = '';
   syncFields();
 }
 

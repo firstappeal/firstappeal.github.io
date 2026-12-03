@@ -337,27 +337,28 @@ body {
 @media print {
   @page { size:A4 portrait; margin:10mm 15mm 10mm 20mm; }
 
-  body { background:#fff !important; overflow:visible !important; }
+  html, body { background:#fff !important; color:#000 !important; margin:0 !important; padding:0 !important; min-height:0 !important; height:auto !important; display:block !important; overflow:visible !important; }
   .no-print, .navbar, .editor-panel { display:none !important; }
-  .workspace, .preview-panel { display:block !important; padding:0 !important; margin:0 !important; background:transparent !important; height:auto !important; width:auto !important; overflow:visible !important; }
+  .workspace, .preview-panel { display:block !important; padding:0 !important; margin:0 !important; background:transparent !important; height:auto !important; width:100% !important; overflow:visible !important; }
   .preview-card { margin:0 !important; padding:0 !important; transform:none !important; }
-  .print-page { width:100% !important; min-height:0 !important; height:auto !important; box-shadow:none !important; border:none !important; padding:0 !important; overflow:visible !important; background:transparent !important; page-break-inside:avoid !important; }
+  .print-page { width:100% !important; min-height:0 !important; height:auto !important; box-shadow:none !important; border:none !important; padding:0 !important; overflow:visible !important; background:transparent !important; page-break-inside:auto !important; break-inside:auto !important; }
 
   /* Strip edit indicators from body */
   #p_body,
   #p_body:hover,
-  #p_body:focus {
+  #p_body:focus,
+  #p_copy_to,
+  #p_copy_to:hover,
+  #p_copy_to:focus {
     box-shadow: none !important;
     background: transparent !important;
     border: none !important;
   }
-  #p_body:empty::before { display: none; }
+  #p_body:empty::before,
+  #p_copy_to:empty::before { display: none !important; }
 
   #p_subject_text,
-  #p_ref_text,
-  #p_body,
-  #p_body p,
-  #p_body div {
+  #p_ref_text {
     text-align: justify !important;
     text-justify: inter-word !important;
   }

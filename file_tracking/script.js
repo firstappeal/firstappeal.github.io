@@ -22,6 +22,24 @@ let assistantsDb = typeof ASSISTANTS_DB !== 'undefined' ? ASSISTANTS_DB : {};
 let editingId = null;
 let initialLoadSucceeded = false;
 const deletedRecordIds = new Set();
+const touchedRecordIds = new Set();
+
+function getLocalYmd() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function parseLocalDate(str) {
+    if (!str) return null;
+    const m = String(str).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const d = new Date(str);
+    if (isNaN(d.getTime())) return null;
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
 
 function esc(str) {
     return String(str || '')
@@ -34,15 +52,19 @@ function esc(str) {
 
 function getDaysOut(record) {
     if (!record || record.status !== 'out' || !record.date) return 0;
-    const d = new Date(record.date);
-    if (isNaN(d.getTime())) return 0;
-    return Math.max(0, Math.floor((new Date() - d) / (1000 * 60 * 60 * 24)));
+    const d = parseLocalDate(record.date);
+    if (!d) return 0;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.max(0, Math.floor((today - d) / (1000 * 60 * 60 * 24)));
 }
 
 function resolveCaseMeta(rawCaseStr) {
-    const raw = String(rawCaseStr || '').trim().toUpperCase();
-    const cleanedNoPrefix = raw.replace(/^(FA|MA|SA|CA)\/?/i, '').trim();
-    const candidates = [raw, `FA/${cleanedNoPrefix}`, cleanedNoPrefix];
+    const raw = String(rawCaseStr || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const prefixMatch = raw.match(/^(FA|MA|SA|CA|CR|C\.?REV)\b/i);
+    const detectedPrefix = prefixMatch ? prefixMatch[1].toUpperCase().replace(/\./g, '') : 'FA';
+    const cleanedNoPrefix = raw.replace(/^(FA|MA|SA|CA|CR|C\.?REV)\s*\/?\s*/i, '').replace(/\s+/g, '').trim();
+    const candidates = [raw.replace(/\s+/g, ''), `${detectedPrefix}/${cleanedNoPrefix}`, `FA/${cleanedNoPrefix}`, cleanedNoPrefix];
     let matchedKey = '';
     let appellant = '';
     for (const k of candidates) {
@@ -53,11 +75,11 @@ function resolveCaseMeta(rawCaseStr) {
         }
     }
     if (!matchedKey && /^\d+\/\d{4}$/.test(cleanedNoPrefix)) {
-        matchedKey = `FA/${cleanedNoPrefix}`;
+        matchedKey = `${detectedPrefix}/${cleanedNoPrefix}`;
     } else if (!matchedKey) {
         matchedKey = raw;
     }
-    const shortKey = matchedKey.replace(/^(FA|MA|SA|CA)\//i, '');
+    const shortKey = matchedKey.replace(/^(FA|MA|SA|CA|CR|CREV)\//i, '');
     const assistant = assistantsDb[matchedKey] || assistantsDb[shortKey] || assistantsDb[cleanedNoPrefix] || '';
     return { caseNo: matchedKey, appellant, assistant };
 }
@@ -255,22 +277,26 @@ form.addEventListener('submit', async (e) => {
     }
 
     if (editingId) {
-        const index = records.findIndex(r => r.id === editingId);
+        const index = records.findIndex(r => String(r.id) === String(editingId));
         if (index !== -1) {
-            records[index].caseNo = caseNoInput.value.trim();
+            const meta = resolveCaseMeta(caseNoInput.value.trim());
+            records[index].caseNo = meta.caseNo || caseNoInput.value.trim();
             records[index].appellant = appellantInput.value.trim();
             records[index].assistant = assistantInput.value.trim();
             records[index].destination = destinationInput.value;
             records[index].date = dateInput.value;
             records[index].remarks = remarksInput.value.trim();
             records[index].timestamp = new Date().toISOString();
+            touchedRecordIds.add(String(records[index].id));
         }
         editingId = null;
         form.querySelector('.btn-submit').innerHTML = '<i class="fa-solid fa-save"></i> Save Record';
     } else {
+        const meta = resolveCaseMeta(caseNoInput.value.trim());
+        const newId = Date.now().toString() + '_' + Math.random().toString(36).slice(2, 6);
         const newRecord = {
-            id: Date.now().toString() + '_' + Math.random().toString(36).slice(2, 6),
-            caseNo: caseNoInput.value.trim(),
+            id: newId,
+            caseNo: meta.caseNo || caseNoInput.value.trim(),
             appellant: appellantInput.value.trim(),
             assistant: assistantInput.value.trim(),
             destination: destinationInput.value,
@@ -280,6 +306,7 @@ form.addEventListener('submit', async (e) => {
             timestamp: new Date().toISOString()
         };
         records.unshift(newRecord);
+        touchedRecordIds.add(String(newId));
     }
 
     await saveRecords();
@@ -295,19 +322,27 @@ form.addEventListener('submit', async (e) => {
 async function saveRecords() {
     if (!initialLoadSucceeded) {
         alert('Remote sync blocked until initial load succeeds.');
-        return;
+        return false;
     }
     try {
         if (window.PortalDB) {
-            const merged = await window.PortalDB.saveFileTracking(records, Array.from(deletedRecordIds));
+            const merged = await window.PortalDB.saveFileTracking(
+                records,
+                Array.from(deletedRecordIds),
+                Array.from(touchedRecordIds)
+            );
             if (Array.isArray(merged)) {
                 records = merged;
             }
             deletedRecordIds.clear();
+            touchedRecordIds.clear();
+            return true;
         }
+        return false;
     } catch (error) {
         console.error("Error saving tracker state to cloud:", error);
         alert('Failed saving file movement remotely: ' + (error.message || 'Network error'));
+        return false;
     }
 }
 
@@ -337,7 +372,7 @@ function renderTable() {
         return matchesSearch && matchesStatus && matchesDest;
     });
 
-    updateAnalytics(filteredRecords);
+    updateAnalytics(records);
     historyBody.innerHTML = '';
 
     if (filteredRecords.length === 0) {
@@ -352,8 +387,8 @@ function renderTable() {
 
     filteredRecords.forEach(record => {
         const tr = document.createElement('tr');
-        const dateObj = new Date(record.date);
-        const formattedDate = isNaN(dateObj.getTime()) ? esc(record.date) : dateObj.toLocaleDateString('en-GB');
+        const dateObj = parseLocalDate(record.date);
+        const formattedDate = !dateObj ? esc(record.date) : dateObj.toLocaleDateString('en-GB');
         const daysOut = getDaysOut(record);
 
         let statusHtml = '';
@@ -363,8 +398,8 @@ function renderTable() {
         } else {
             let retDateStr = '';
             if (record.returnDate) {
-                const rDateObj = new Date(record.returnDate);
-                retDateStr = ` <br><small>(${isNaN(rDateObj.getTime()) ? esc(record.returnDate) : rDateObj.toLocaleDateString('en-GB')})</small>`;
+                const rDateObj = parseLocalDate(record.returnDate);
+                retDateStr = ` <br><small>(${!rDateObj ? esc(record.returnDate) : rDateObj.toLocaleDateString('en-GB')})</small>`;
             }
             statusHtml = `<span class="status-badge status-returned">Returned${retDateStr}</span>`;
         }
@@ -378,12 +413,14 @@ function renderTable() {
         if (record.status === 'out') {
             if (daysOut >= 7) rowClass = 'row-danger';
             else if (daysOut >= 3) rowClass = 'row-warning';
+        } else {
+            rowClass = 'row-returned-hidden';
         }
         if (rowClass) tr.className = rowClass;
 
-        const parts = (record.caseNo || '').replace(/^(FA|MA|SA|CA)\/?/i, '').split('/');
+        const parts = (record.caseNo || '').replace(/^(FA|MA|SA|CA|CR|C\.?REV)\/?/i, '').split('/');
         const rawUrl = typeof getCaseStatusUrl === 'function' && parts.length >= 2
-            ? getCaseStatusUrl('FA', parts[0], parts[1])
+            ? getCaseStatusUrl(record.caseNo, parts[0], parts[1])
             : 'https://patnahighcourt.gov.in/';
         const statusUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://patnahighcourt.gov.in/';
 
@@ -417,15 +454,21 @@ destinationFilter.addEventListener('change', renderTable);
 
 // Actions
 window.toggleStatus = async function(id) {
-    const record = records.find(r => r.id === id);
+    if (!initialLoadSucceeded) {
+        alert('Remote sync is not ready yet. Please refresh first.');
+        return;
+    }
+    const record = records.find(r => String(r.id) === String(id));
     if (record) {
         if (record.status === 'out') {
             record.status = 'returned';
-            record.returnDate = new Date().toISOString().split('T')[0];
+            record.returnDate = getLocalYmd();
         } else {
             record.status = 'out';
             record.returnDate = null;
         }
+        record.timestamp = new Date().toISOString();
+        touchedRecordIds.add(String(record.id));
         await saveRecords();
         renderTable();
     }
@@ -438,16 +481,17 @@ window.deleteRecord = async function(id) {
     }
     if (confirm('Are you sure you want to delete this record?')) {
         deletedRecordIds.add(String(id));
-        records = records.filter(r => r.id !== id);
+        touchedRecordIds.delete(String(id));
+        records = records.filter(r => String(r.id) !== String(id));
         await saveRecords();
         renderTable();
     }
 };
 
 window.editRecord = function(id) {
-    const record = records.find(r => r.id === id);
+    const record = records.find(r => String(r.id) === String(id));
     if (record) {
-        editingId = id;
+        editingId = String(id);
         caseNoInput.value = record.caseNo;
         appellantInput.value = record.appellant || '';
         assistantInput.value = record.assistant || '';
@@ -467,8 +511,10 @@ window.editRecord = function(id) {
 
 // Print Log & Handover Challan
 document.getElementById('printBtn').addEventListener('click', async () => {
-    if (initialLoadSucceeded) await saveRecords();
-    showToast('✅ Record saved automatically.');
+    if (initialLoadSucceeded) {
+        const savedOk = await saveRecords();
+        if (savedOk) showToast('✅ Record saved automatically.');
+    }
     window.print();
 });
 
@@ -492,7 +538,7 @@ const submitBulkMoveBtn = document.getElementById('submitBulkMoveBtn');
 
 if (bulkMoveBtn && bulkModal) {
     bulkMoveBtn.addEventListener('click', () => {
-        document.getElementById('bulkMoveDate').value = new Date().toISOString().split('T')[0];
+        document.getElementById('bulkMoveDate').value = getLocalYmd();
         document.getElementById('bulkCasesInput').value = '';
         bulkModal.style.display = 'flex';
     });
@@ -520,8 +566,9 @@ if (submitBulkMoveBtn && bulkModal) {
         const baseTs = Date.now();
         items.forEach((rawCase, idx) => {
             const meta = resolveCaseMeta(rawCase);
+            const newId = `${baseTs}_${idx}_${Math.random().toString(36).slice(2, 5)}`;
             records.unshift({
-                id: `${baseTs}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+                id: newId,
                 caseNo: meta.caseNo,
                 appellant: meta.appellant,
                 assistant: meta.assistant,
@@ -531,12 +578,13 @@ if (submitBulkMoveBtn && bulkModal) {
                 status: 'out',
                 timestamp: new Date().toISOString()
             });
+            touchedRecordIds.add(newId);
         });
 
-        await saveRecords();
+        const savedOk = await saveRecords();
         renderTable();
         bulkModal.style.display = 'none';
-        showToast(`✅ Logged ${items.length} file movements remotely.`);
+        if (savedOk) showToast(`✅ Logged ${items.length} file movements remotely.`);
     });
 }
 

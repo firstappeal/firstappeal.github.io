@@ -748,9 +748,13 @@ body {
     outline: none !important;
   }
 
-  body {
+  html, body {
     background-color: #ffffff !important;
+    margin: 0 !important;
     padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: block !important;
     overflow: visible !important;
   }
 
@@ -767,7 +771,7 @@ body {
     margin: 0 !important;
     background: transparent !important;
     height: auto !important;
-    width: auto !important;
+    width: 100% !important;
     overflow: visible !important;
   }
 
@@ -782,10 +786,11 @@ body {
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
-    height: 100% !important;
-    overflow: hidden !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
     background: transparent !important;
     font-size: 12.5pt !important;
     line-height: 1.5 !important;

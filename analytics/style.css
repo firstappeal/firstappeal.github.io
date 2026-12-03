@@ -188,7 +188,10 @@ body { font-family: 'Inter', sans-serif; background: var(--bg-main); color: var(
 
 /* PRINT */
 @media print {
-  .no-print { display: none !important; }
-  body { background: #fff; color: #000; }
-  .analytics-card { border: 1px solid #ddd; page-break-inside: avoid; }
+  .no-print, .search-box, .navbar { display: none !important; }
+  html, body { background: #fff !important; color: #000 !important; min-height: 0 !important; }
+  .analytics-card, .kpi-card { background: #fff !important; color: #000 !important; border: 1px solid #bbb !important; box-shadow: none !important; }
+  .analytics-card *, .kpi-card * { color: #000 !important; }
+  .table-responsive { max-height: none !important; overflow: visible !important; }
+  .data-table th { background: #f1f5f9 !important; }
 }

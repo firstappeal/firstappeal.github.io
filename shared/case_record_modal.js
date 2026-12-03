@@ -43,7 +43,7 @@
         const lcrCalls = await window.PortalDB.getLcrCalls();
         lcrCallRecord = lcrCalls.find(l =>
           String(l.case_no) === String(extractedData.case_no) &&
-          (String(l.case_year) === String(extractedData.case_year) || !extractedData.case_year)
+          (extractedData.case_year ? String(l.case_year) === String(extractedData.case_year) : true)
         );
       }
     } catch (e) {
@@ -81,7 +81,13 @@
       data.record_room_bundle_no = `RR-FA-${data.case_year}/${data.case_no}`;
     }
 
-    // Create Modal Element
+    // Build Modal Element safely
+    const rawModalStatusUrl = typeof getCaseStatusUrl === 'function'
+      ? getCaseStatusUrl(data.case_type || 'First Appeal', data.case_no, data.case_year)
+      : 'https://patnahighcourt.gov.in/';
+    const safeModalStatusUrl = /^https?:\/\//i.test(rawModalStatusUrl) ? rawModalStatusUrl : 'https://patnahighcourt.gov.in/';
+    const roStyle = data.id ? 'readonly style="background: rgba(255,255,255,0.08); cursor: not-allowed;"' : '';
+
     const modalDiv = document.createElement('div');
     modalDiv.className = 'cr-modal-overlay no-print';
     modalDiv.innerHTML = `
@@ -95,7 +101,7 @@
           <div class="cr-alert-banner">
             <i class="fa-solid fa-circle-info fa-lg"></i>
             <div>
-              <strong>Auto-Sync Master Case Record:</strong> Lower court details from the LCR Call form have been automatically mapped below. You may fill any additional master record details now, or save as-is (blank fields allowed) to update the Master Records database.
+              <strong>Auto-Sync Master Case Record:</strong> Lower court details from the form have been mapped below. You may fill any additional master record details now, or save as-is (blank fields allowed) to update the Master Records database.
             </div>
           </div>
 
@@ -105,7 +111,7 @@
               <div class="cr-section-title" style="display:flex; justify-content:space-between; align-items:center;">
                 <span><i class="fa-solid fa-gavel"></i> High Court Case Info</span>
                 ${data.case_no && data.case_year ? `
-                  <a href="${typeof getCaseStatusUrl === 'function' ? getCaseStatusUrl('FA', data.case_no, data.case_year) : 'https://patnahighcourt.gov.in/'}" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem; color:#60a5fa; text-decoration:none; font-weight:600;" title="Open official Case Status in new tab">
+                  <a href="${escapeAttr(safeModalStatusUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem; color:#60a5fa; text-decoration:none; font-weight:600;" title="Open official Case Status in new tab">
                     <i class="fa-solid fa-arrow-up-right-from-square"></i> Live Case Status ↗
                   </a>
                 ` : ''}
@@ -113,15 +119,15 @@
               <div class="cr-form-row cols-4">
                 <div class="cr-form-group">
                   <label>Case Type</label>
-                  <input type="text" id="cr_case_type" value="First Appeal" class="cr-form-control" readonly style="background: rgba(255,255,255,0.08); cursor: not-allowed;">
+                  <input type="text" id="cr_case_type" value="${escapeAttr(data.case_type || 'First Appeal')}" class="cr-form-control" readonly style="background: rgba(255,255,255,0.08); cursor: not-allowed;">
                 </div>
                 <div class="cr-form-group">
                   <label>Case No.</label>
-                  <input type="text" id="cr_case_no" value="${escapeAttr(data.case_no)}" class="cr-form-control">
+                  <input type="text" id="cr_case_no" value="${escapeAttr(data.case_no)}" class="cr-form-control" ${roStyle}>
                 </div>
                 <div class="cr-form-group">
                   <label>Year</label>
-                  <input type="text" id="cr_case_year" value="${escapeAttr(data.case_year)}" class="cr-form-control">
+                  <input type="text" id="cr_case_year" value="${escapeAttr(data.case_year)}" class="cr-form-control" ${roStyle}>
                 </div>
                 <div class="cr-form-group">
                   <label>Date of Filing FA</label>
@@ -208,6 +214,7 @@
         </div>
 
         <div class="cr-modal-footer">
+          ${typeof onPrintOnly === 'function' ? `<button type="button" class="cr-btn cr-btn-cancel" id="crPrintOnlyBtn" title="Proceed without updating Master Records">Save/Print Only</button>` : ''}
           <button type="button" class="cr-btn cr-btn-cancel" id="crSkipBtn" title="Skip updating master records and proceed">
             ✕ Skip
           </button>
@@ -227,7 +234,18 @@
       }
     }
 
-    document.getElementById('crCloseBtn').addEventListener('click', closeModal);
+    document.getElementById('crCloseBtn').addEventListener('click', () => {
+      closeModal();
+      if (typeof onSkip === 'function') onSkip();
+    });
+
+    const printOnlyBtn = document.getElementById('crPrintOnlyBtn');
+    if (printOnlyBtn) {
+      printOnlyBtn.addEventListener('click', () => {
+        closeModal();
+        if (typeof onPrintOnly === 'function') onPrintOnly();
+      });
+    }
 
     // Skip – proceed without updating master records
     document.getElementById('crSkipBtn').addEventListener('click', () => {
@@ -239,7 +257,13 @@
       }
     });
 
-    document.getElementById('crSaveSubmitBtn').addEventListener('click', async () => {
+    const submitBtn = document.getElementById('crSaveSubmitBtn');
+    submitBtn.addEventListener('click', async () => {
+      if (submitBtn.disabled) return;
+      submitBtn.disabled = true;
+      const origHtml = submitBtn.innerHTML;
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving…';
+
       const recordPayload = {
         id: data.id,
         case_type: document.getElementById('cr_case_type').value || 'First Appeal',
@@ -267,9 +291,15 @@
             await window.PortalDB.insertCaseRecord(recordPayload);
           }
           console.log('Master Case Record saved to Supabase.');
+        } else {
+          throw new Error('Remote database adapter unavailable.');
         }
       } catch (err) {
-        console.warn('Supabase sync warning:', err);
+        console.warn('Supabase sync failed:', err);
+        alert('Warning: Could not update Master Case Record (' + (err.message || 'Network error') + ').');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origHtml;
+        return;
       }
 
       closeModal();
@@ -279,6 +309,11 @@
 
   function escapeAttr(str) {
     if (!str) return '';
-    return String(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 })();

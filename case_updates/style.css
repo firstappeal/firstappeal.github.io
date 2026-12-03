@@ -995,4 +995,28 @@ body {
   .actions-left button, .actions-left a, .actions-right button {
     flex: 1;
   }
+  .form-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media print {
+  html, body { background: #fff !important; color: #000 !important; min-height: 0 !important; }
+  .navbar, .controls-card, .filter-tabs, .toast-container, .modal-overlay, .no-print, .card-actions-bar {
+    display: none !important;
+  }
+  .main-content { padding: 0 !important; max-width: 100% !important; }
+  .kpi-grid { display: none !important; }
+  .update-card {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1px solid #999 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 10px !important;
+  }
+  .update-card *, .ai-summary-box, .direction-highlight-box {
+    color: #000 !important;
+    background: transparent !important;
+  }
 }

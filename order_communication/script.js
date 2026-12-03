@@ -51,29 +51,38 @@ function getValue(id) {
     return el ? el.value.trim() : '';
 }
 
+function escOc(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderPages() {
   const container = document.getElementById('pagesContainer');
   if (!container) return;
   
-  const present = getValue('in_present') || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
-  const appealType = getValue('in_appeal_type') || '\u00A0\u00A0\u00A0\u00A0\u00A0';
-  const caseNo = getValue('in_case_no') || '\u00A0\u00A0\u00A0\u00A0\u00A0';
-  const caseYear = getValue('in_case_year') || '\u00A0\u00A0';
+  const present = escOc(getValue('in_present')) || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const appealType = escOc(getValue('in_appeal_type')) || '\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const caseNo = escOc(getValue('in_case_no')) || '\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const caseYear = escOc(getValue('in_case_year')) || '\u00A0\u00A0';
   
-  const arisingOutOf = getValue('in_arising_out_of') || getValue('in_arising_no1');
-  const arisingYear = getValue('in_arising_year') || getValue('in_arising_year1');
-  const arisingCourt = getValue('in_arising_court');
+  const arisingOutOf = escOc(getValue('in_arising_out_of') || getValue('in_arising_no1'));
+  const arisingYear = escOc(getValue('in_arising_year') || getValue('in_arising_year1'));
+  const arisingCourt = escOc(getValue('in_arising_court'));
   
-  const appellant = getValue('in_appellant') || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
-  const respondent = getValue('in_respondent') || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const appellant = escOc(getValue('in_appellant')) || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const respondent = escOc(getValue('in_respondent')) || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
   
-  const applicationFiledBy = getValue('in_application_filed_by') || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
-  const exnCaseNo = getValue('in_exn_case_no') || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const applicationFiledBy = escOc(getValue('in_application_filed_by')) || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const exnCaseNo = escOc(getValue('in_exn_case_no')) || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
   
-  const orderText = getValue('in_order_text') || '';
+  const orderText = escOc(getValue('in_order_text')) || '';
   
-  const memoNo = getValue('in_memo_no') || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
-  const copyForwardedTo = getValue('in_copy_forwarded_to') || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const memoNo = escOc(getValue('in_memo_no')) || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
+  const copyForwardedTo = escOc(getValue('in_copy_forwarded_to')) || '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0';
   
   let dateDay = '    ', dateMonth = '        ', dateYear = '  ';
   const dateVal = getValue('in_date_picker');
@@ -463,7 +472,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Auto-cache case into local database if not present
     if (caseNo && data.in_case_year) {
-      const appealCode = data.in_appeal_type === 'First Appeal' || !data.in_appeal_type ? 'FA' : data.in_appeal_type;
+      const tRaw = (data.in_appeal_type || '').trim();
+      const tUp = tRaw.toUpperCase();
+      const appealCode = !tRaw || tUp.includes('FIRST') || tUp === 'FA' ? 'FA'
+        : (tUp.includes('MISC') || tUp === 'MA' ? 'MA'
+        : (tUp.includes('SECOND') || tUp === 'SA' ? 'SA'
+        : (tUp.includes('CIVIL') || tUp === 'CA' ? 'CA' : tUp)));
       const key = `${appealCode}/${caseNo}/${data.in_case_year}`;
       if (typeof CASES_DB !== 'undefined' && !CASES_DB[key]) {
         CASES_DB[key] = { appellant: data.in_appellant || '', respondent: data.in_respondent || '' };
@@ -574,12 +588,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       allRecords = window.PortalDB ? await window.PortalDB.getOrderCommunications() : [];
+      if (noticesModalSearch) noticesModalSearch.value = '';
+      renderNoticesModal('');
     } catch(e) {
       console.error('Failed to fetch records:', e);
       allRecords = [];
+      const tbody = document.getElementById('noticesModalBody');
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="padding:24px;text-align:center;color:#f87171;">Failed to fetch records: ${escOc(e.message || 'Network error')}</td></tr>`;
     }
-    if (noticesModalSearch) noticesModalSearch.value = '';
-    renderNoticesModal('');
   }
 
   function closeNoticesModalFn() {

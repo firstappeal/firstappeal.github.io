@@ -9,6 +9,7 @@
   --border-color: #334155;
   --primary-blue: #3b82f6;
   --primary-hover: #2563eb;
+  --primary-light: rgba(59, 130, 246, 0.16);
   --text-main: #f8fafc;
   --text-muted: #cbd5e1;
   --accent-green: #10b981;
@@ -684,9 +685,12 @@ textarea.form-control {
 
 /* ── PRINT STYLES ─────────────────────────────────────────── */
 @media print {
-  body {
+  html, body {
     background: white !important;
     color: black !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
   }
   .no-print {
     display: none !important;
@@ -709,6 +713,38 @@ textarea.form-control {
   }
   .badge {
     border: 1px solid #666 !important;
+    color: black !important;
+    background: transparent !important;
+  }
+  body.printing-details-modal .navbar,
+  body.printing-details-modal .main-content,
+  body.printing-details-modal #complianceModal,
+  body.printing-details-modal #markCompliedModal {
+    display: none !important;
+  }
+  body.printing-details-modal #detailsModal {
+    position: static !important;
+    display: block !important;
+    background: white !important;
+    padding: 0 !important;
+  }
+  body.printing-details-modal #detailsModal .modal-content {
+    position: static !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    width: 100% !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: white !important;
+    color: black !important;
+  }
+  body.printing-details-modal #detailsModal .modal-header,
+  body.printing-details-modal #detailsModal .modal-footer {
+    display: none !important;
+  }
+  body.printing-details-modal #detailsModalBody,
+  body.printing-details-modal #detailsModalBody * {
     color: black !important;
     background: transparent !important;
   }
