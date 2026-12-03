@@ -413,7 +413,6 @@ def run():
     else:
         print("All dates already fetched and verified.")
 
-    save_diag_snapshot(diag_log)
     delete_old_records()
     print("\n=== Done ===")
 

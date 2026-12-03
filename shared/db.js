@@ -86,6 +86,41 @@
   const ORDER_COMM_PREFIX = '__PHC_ORDER_COMM__:';
   const CASE_UPD_PREFIX = '__PHC_CASE_UPDATE__:';
   const DISPATCH_STATUS_PREFIX = '__PHC_DISPATCH_STATUS__:';
+  const DIRECT_NOTICE_EXTRA_PREFIX = '__PHC_DIRECT_EXTRA__:';
+
+  const CASE_RECORDS_COLS = new Set([
+    'case_type', 'case_no', 'case_year', 'appellant', 'respondent',
+    'lc_case_type', 'lc_case_no', 'lc_case_year', 'lc_court',
+    'date_of_judgment', 'date_of_decree_award', 'date_of_filing_fa',
+    'suit_value', 'appeal_value', 'record_room_bundle_no', 'dealing_assistant'
+  ]);
+
+  const LCR_CALL_COLS = new Set([
+    'case_no', 'case_type', 'case_year', 'appeal_from', 'appeal_from_no',
+    'appeal_from_year', 'court_of_the', 'arising_out_of', 'appellant',
+    'respondent', 'recipient_title', 'recipient_address', 'custom_date'
+  ]);
+
+  const DIRECT_NOTICE_COLS = new Set([
+    'caseNo', 'appealType', 'caseYear', 'arisingOutOf', 'arisingCourt',
+    'connectedCase', 'connectedYear', 'connectedCourt', 'appellant',
+    'respondent', 'advocateName', 'appearancePeriod',
+    'dateDay', 'dateMonth', 'dateYear', 'recipients'
+  ]);
+
+  function splitByColumns(obj, allowedSet) {
+    const row = {};
+    const extra = {};
+    for (const [k, v] of Object.entries(obj || {})) {
+      if (k === 'id' || k === 'created_at' || k === 'saved_at') continue;
+      if (allowedSet.has(k)) {
+        row[k] = v;
+      } else if (v !== undefined) {
+        extra[k] = v;
+      }
+    }
+    return { row, extra };
+  }
 
   function isTableMissingError(err) {
     const msg = String((err && err.message) || err || '');
@@ -317,15 +352,30 @@
     },
 
     async updateCaseRecord(id, body) {
-      const { id: _ignoreId, ...cleanBody } = (body || {});
-      const dataJson = { ...(cleanBody.data_json || cleanBody) };
-      delete dataJson.id;
+      const { id: _ignoreId, created_at: _ignoreCreated, saved_at: _ignoreSaved, data_json: incomingJson, ...cleanBody } = (body || {});
+      let existingDataJson = {};
+      try {
+        const existingRows = await sbGet('case_records', `id=eq.${encodeURIComponent(id)}&select=data_json&limit=1`);
+        if (existingRows.length > 0 && existingRows[0].data_json && typeof existingRows[0].data_json === 'object') {
+          existingDataJson = existingRows[0].data_json;
+        }
+      } catch (e) {}
+
+      const mergedDataJson = {
+        ...existingDataJson,
+        ...(incomingJson && typeof incomingJson === 'object' ? incomingJson : {}),
+        ...cleanBody
+      };
+      delete mergedDataJson.id;
+      delete mergedDataJson.data_json;
+
+      const { row } = splitByColumns(cleanBody, CASE_RECORDS_COLS);
       const payload = {
-        ...cleanBody,
-        data_json: dataJson
+        ...row,
+        data_json: mergedDataJson
       };
       const res = await sbUpdate('case_records', { id }, payload);
-      syncToLocalCasesCache(cleanBody);
+      syncToLocalCasesCache(mergedDataJson);
       return res;
     },
 
@@ -382,16 +432,33 @@
         const st = statusMap.get(String(r.id));
         const base = { ...(r.data_json || r), id: r.id, saved_at: r.created_at };
         if (st) {
-          base.lcr_status = st.lcr_status || base.lcr_status || 'pending';
-          base.received_date = st.received_date || base.received_date || '';
-          base.dispatch_remarks = st.remarks || base.dispatch_remarks || '';
+          const { id: _sid, created_at: _sc, saved_at: _ss, updated_at: _su, __partition: _sp, target_type: _stt, target_id: _sti, ...extraFields } = st;
+          return {
+            ...extraFields,
+            ...base,
+            id: r.id,
+            saved_at: r.created_at,
+            lcr_status: st.lcr_status || base.lcr_status || 'pending',
+            received_date: st.received_date || base.received_date || '',
+            dispatch_remarks: st.remarks || base.dispatch_remarks || ''
+          };
         }
         return base;
       });
     },
 
     async insertLcrCall(body) {
-      return sbInsert('lcr_calls', body);
+      const { row, extra } = splitByColumns(body, LCR_CALL_COLS);
+      const res = await sbInsert('lcr_calls', row);
+      const inserted = Array.isArray(res) ? res[0] : res;
+      if (inserted && inserted.id != null && Object.keys(extra).length > 0) {
+        await sbPartitionUpsert(DISPATCH_STATUS_PREFIX, 'lcr_' + String(inserted.id), {
+          target_type: 'lcr',
+          target_id: String(inserted.id),
+          ...extra
+        }).catch(err => console.warn('LCR extra metadata partition sync warning:', err));
+      }
+      return Array.isArray(res) ? res.map(r => ({ ...extra, ...r })) : { ...extra, ...res };
     },
 
     async updateLcrStatus(id, status, receivedDate = '', remarks = '') {
@@ -452,16 +519,40 @@
 
     // ── DIRECT NOTICES ───────────────────────────────────────
     async getDirectNotices() {
-      const rows = await sbGet('direct_notices', 'limit=500');
-      return rows.map(r => ({ ...(r.data_json || r), saved_at: r.created_at, id: r.id }));
+      const [rows, extraRows] = await Promise.all([
+        sbGet('direct_notices', 'limit=500'),
+        sbPartitionGetAll(DIRECT_NOTICE_EXTRA_PREFIX, 500).catch(() => [])
+      ]);
+      const extraMap = new Map();
+      (extraRows || []).forEach(ex => {
+        if (ex && ex.id != null) extraMap.set(String(ex.id), ex);
+      });
+      return rows.map(r => {
+        const ex = extraMap.get(String(r.id));
+        const base = { ...(r.data_json || r), saved_at: r.created_at, id: r.id };
+        if (ex) {
+          const { id: _eid, created_at: _ec, saved_at: _es, updated_at: _eu, __partition: _ep, ...extraFields } = ex;
+          return { ...extraFields, ...base, id: r.id, saved_at: r.created_at };
+        }
+        return base;
+      });
     },
 
     async insertDirectNotice(body) {
-      return sbInsert('direct_notices', body);
+      const { row, extra } = splitByColumns(body, DIRECT_NOTICE_COLS);
+      const res = await sbInsert('direct_notices', row);
+      const inserted = Array.isArray(res) ? res[0] : res;
+      if (inserted && inserted.id != null && Object.keys(extra).length > 0) {
+        await sbPartitionUpsert(DIRECT_NOTICE_EXTRA_PREFIX, String(inserted.id), extra)
+          .catch(err => console.warn('Direct notice extra metadata partition sync warning:', err));
+      }
+      return Array.isArray(res) ? res.map(r => ({ ...extra, ...r })) : { ...extra, ...res };
     },
 
     async deleteDirectNotice(id) {
-      return sbDelete('direct_notices', { id });
+      await sbDelete('direct_notices', { id });
+      sbPartitionDelete(DIRECT_NOTICE_EXTRA_PREFIX, String(id)).catch(() => {});
+      return true;
     },
 
     // ── CAUSE LISTS ──────────────────────────────────────────
@@ -907,7 +998,9 @@
         });
       } catch(e) {
         if (isTableMissingError(e)) {
-          await sbPartitionInsert(CASE_UPD_PREFIX, record.id, record).catch(() => {});
+          await sbPartitionInsert(CASE_UPD_PREFIX, record.id, record);
+        } else {
+          throw e;
         }
       }
       return record;
@@ -953,7 +1046,9 @@
         }
       } catch(e) {
         if (isTableMissingError(e)) {
-          await sbPartitionUpsert(CASE_UPD_PREFIX, String(id), updated || patchObj).catch(() => {});
+          await sbPartitionUpsert(CASE_UPD_PREFIX, String(id), updated || patchObj);
+        } else {
+          throw e;
         }
       }
       return updated || { id, ...patchObj };

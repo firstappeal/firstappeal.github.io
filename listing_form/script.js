@@ -1521,15 +1521,17 @@ async function saveToCloud(silent = false) {
   
   const cases = [];
   rows.forEach(row => {
+    const caseInput = row.querySelector('.case-no-field');
+    if (!caseInput) return;
     cases.push({
-      nature: row.querySelector('.nature-label').textContent.trim(),
-      case_no: row.querySelector('.case-no-field').value.trim(),
-      appellant: row.querySelector('.appellant-field').value.trim(),
-      assistant: row.querySelector('.assistant-field').value.trim(),
-      heading: row.querySelector('.heading-field').value.trim(),
-      direction: row.querySelector('.direction-field').value.trim(),
-      remarks: row.querySelector('.remarks-field').value.trim(),
-      judge: row.querySelector('.judge-field').value
+      nature: row.querySelector('.nature-label')?.textContent?.trim() || '',
+      case_no: caseInput.value.trim(),
+      appellant: row.querySelector('.appellant-field')?.value?.trim() || '',
+      assistant: row.querySelector('.assistant-field')?.value?.trim() || '',
+      heading: row.querySelector('.heading-field')?.value?.trim() || '',
+      direction: row.querySelector('.direction-field')?.value?.trim() || '',
+      remarks: row.querySelector('.remarks-field')?.value?.trim() || '',
+      judge: row.querySelector('.judge-field')?.value || ''
     });
   });
   
