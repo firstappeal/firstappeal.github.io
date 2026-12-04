@@ -691,7 +691,7 @@ Output JSON ONLY:`;
       if (!upd.dealing_assistant) {
         upd.dealing_assistant = resolveAssistant(upd.case_no, upd.case_year);
       }
-      if ((upd.update_type === 'order' || upd.update_type === 'judgment') && existingCompliances.length > 0) {
+      if (upd.status !== 'reviewed' && (upd.update_type === 'order' || upd.update_type === 'judgment') && existingCompliances.length > 0) {
         const matchedComp = existingCompliances.find(c =>
           (!c.case_type || !upd.case_type || c.case_type === upd.case_type) &&
           String(c.case_no) === String(upd.case_no) &&
@@ -739,15 +739,16 @@ Output JSON ONLY:`;
 
   // ── Calculate KPIs ─────────────────────────────────────────
   function updateKPIs() {
-    const total = allUpdates.length;
-    const orders = allUpdates.filter(u => u.update_type === 'order' || u.update_type === 'judgment').length;
-    const pendingAction = allUpdates.filter(u =>
+    const activeUpdates = allUpdates.filter(u => u.status !== 'reviewed');
+    const total = activeUpdates.length;
+    const orders = activeUpdates.filter(u => u.update_type === 'order' || u.update_type === 'judgment').length;
+    const pendingAction = activeUpdates.filter(u =>
       (u.update_type === 'order' || u.update_type === 'judgment') &&
       u.has_directions &&
       u.status !== 'registered_in_compliance'
     ).length;
-    const docs = allUpdates.filter(u => u.update_type === 'document').length;
-    const aos = allUpdates.filter(u => u.update_type === 'ao_filing').length;
+    const docs = activeUpdates.filter(u => u.update_type === 'document').length;
+    const aos = activeUpdates.filter(u => u.update_type === 'ao_filing').length;
 
     kpiTotalUpdates.textContent = total;
     kpiOrdersCount.textContent = orders;
@@ -756,13 +757,11 @@ Output JSON ONLY:`;
     kpiAoCount.textContent = aos;
   }
 
-  // ── Render Feed ────────────────────────────────────────────
-  function renderFeed() {
-    updatesList.innerHTML = '';
-
+  function getFilteredUpdates() {
     const daFilter = (assistantFilter?.value || '').trim();
 
-    const filtered = allUpdates.filter(u => {
+    return allUpdates.filter(u => {
+      if (u.status === 'reviewed') return false;
       if (currentFilter === 'orders' && u.update_type !== 'order' && u.update_type !== 'judgment') return false;
       if (currentFilter === 'needs_compliance') {
         const needsAction = (u.update_type === 'order' || u.update_type === 'judgment') && u.has_directions && u.status !== 'registered_in_compliance';
@@ -799,8 +798,16 @@ Output JSON ONLY:`;
 
       return true;
     });
+  }
 
-    feedCountPill.textContent = `Showing ${filtered.length} of ${allUpdates.length} updates`;
+  // ── Render Feed ────────────────────────────────────────────
+  function renderFeed() {
+    updatesList.innerHTML = '';
+
+    const activeTotal = allUpdates.filter(u => u.status !== 'reviewed').length;
+    const filtered = getFilteredUpdates();
+
+    feedCountPill.textContent = `Showing ${filtered.length} of ${activeTotal} updates`;
 
     if (filtered.length === 0) {
       emptyState.style.display = 'block';
@@ -811,6 +818,25 @@ Output JSON ONLY:`;
     filtered.forEach(upd => {
       updatesList.appendChild(createUpdateCard(upd));
     });
+  }
+
+  async function markSingleUpdateReviewed(upd, triggerBtn) {
+    if (!upd) return;
+    if (triggerBtn) triggerBtn.disabled = true;
+    upd.status = 'reviewed';
+    persistLocalUpdates();
+    updateKPIs();
+    renderFeed();
+    if (window.PortalDB && typeof window.PortalDB.updateCaseUpdateStatus === 'function') {
+      try {
+        await window.PortalDB.updateCaseUpdateStatus(upd.id, 'reviewed');
+      } catch (err) {
+        console.warn('Remote reviewed status sync failed:', err);
+        showToast('Marked reviewed locally, but remote sync failed.', 'warning');
+        return;
+      }
+    }
+    showToast(`${upd.case_key || 'Update'} marked reviewed & removed.`, 'info');
   }
 
   // ── Create Card DOM ────────────────────────────────────────
@@ -937,6 +963,12 @@ Output JSON ONLY:`;
       }
     }
 
+    actionsLeftHtml += `
+      <button type="button" class="btn btn-sm btn-secondary mark-reviewed-btn" title="Mark as reviewed and remove from feed">
+        <i class="fa-solid fa-check"></i> Mark Reviewed
+      </button>
+    `;
+
     const fallbackUrl = typeof getCaseStatusUrl === 'function'
       ? getCaseStatusUrl(upd.case_type || 'FA', upd.case_no, upd.case_year)
       : '#';
@@ -1003,6 +1035,11 @@ Output JSON ONLY:`;
     const aiBtn = card.querySelector('.reanalyze-ai-btn');
     if (aiBtn) {
       aiBtn.addEventListener('click', () => reanalyzeExistingOrder(upd, aiBtn));
+    }
+
+    const reviewBtn = card.querySelector('.mark-reviewed-btn');
+    if (reviewBtn) {
+      reviewBtn.addEventListener('click', () => markSingleUpdateReviewed(upd, reviewBtn));
     }
 
     return card;
@@ -1524,25 +1561,10 @@ Output JSON ONLY:`;
 
   // ── Mark All Read ──────────────────────────────────────────
   markAllReadBtn.addEventListener('click', async () => {
-    const daFilter = (assistantFilter?.value || '').trim();
-    const q = (currentSearch || '').toLowerCase();
-    const toReview = allUpdates.filter(u => {
-      if (u.status !== 'new') return false;
-      if (currentFilter === 'orders' && u.update_type !== 'order' && u.update_type !== 'judgment') return false;
-      if (currentFilter === 'needs_compliance' && !((u.update_type === 'order' || u.update_type === 'judgment') && u.has_directions)) return false;
-      if (currentFilter === 'documents' && u.update_type !== 'document') return false;
-      if (currentFilter === 'ao_filings' && u.update_type !== 'ao_filing') return false;
-      if (currentFilter === 'registered') return false;
-      const da = (u.dealing_assistant || resolveAssistant(u.case_no, u.case_year) || '').trim();
-      if (daFilter && da !== daFilter) return false;
-      if (q) {
-        const hay = `${u.case_key || ''} ${u.case_no || ''} ${u.case_year || ''} ${da} ${u.appellant || ''} ${u.respondent || ''} ${u.title || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    const visible = getFilteredUpdates();
+    const toReview = visible.filter(u => currentFilter === 'registered' || u.status !== 'registered_in_compliance');
     if (toReview.length === 0) {
-      showToast('No unread updates in the current view.', 'info');
+      showToast('No pending updates in the current view to mark reviewed.', 'info');
       return;
     }
     toReview.forEach(u => { u.status = 'reviewed'; });
@@ -1557,7 +1579,7 @@ Output JSON ONLY:`;
         return;
       }
     }
-    showToast(`Marked ${toReview.length} update(s) as reviewed.`, 'info');
+    showToast(`Marked ${toReview.length} update(s) as reviewed & removed.`, 'info');
   });
 
   // ── Search & Filter Listeners ──────────────────────────────

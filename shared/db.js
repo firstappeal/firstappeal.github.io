@@ -153,7 +153,7 @@
 
   async function sbPartitionGetAll(prefix, limit = 1000) {
     const prefixLike = encodeURIComponent(prefix + '*');
-    const rows = await sbGet('notice_forms', `caseNo=like.${prefixLike}&limit=${limit}`);
+    const rows = await sbGetAll('notice_forms', `caseNo=like.${prefixLike}`, limit, 15);
     return rows.map(r => {
       const payload = (r.data && typeof r.data === 'object') ? r.data : {};
       const resolvedId = payload.id || String(r.caseNo || '').slice(prefix.length) || String(r.id);

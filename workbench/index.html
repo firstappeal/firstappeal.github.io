@@ -275,7 +275,7 @@
   <script>document.write('<script src="../shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script>document.write('<script src="../file_tracking/assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
-  <script src="../shared/db.js?v=11"></script>
+  <script src="../shared/db.js?v=12"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       try {
@@ -495,8 +495,8 @@
         document.getElementById('panelCauselist').innerHTML = clHtml || `<div class="empty-txt">${emptyClMsg}</div>`;
 
         // 3. Case Updates
-        const daUpdates = state.updates.filter(u => matchesDa(u.dealing_assistant, u.case_no, u.case_year, da));
-        const activeDaUpdates = daUpdates.filter(u => u.status !== 'reviewed' && u.status !== 'registered_in_compliance');
+        const daUpdates = state.updates.filter(u => u.status !== 'reviewed' && matchesDa(u.dealing_assistant, u.case_no, u.case_year, da));
+        const activeDaUpdates = daUpdates.filter(u => u.status !== 'registered_in_compliance');
         document.getElementById('kpiUpdates').textContent = activeDaUpdates.length;
         const updHtml = daUpdates.slice(0, 30).map(u => {
           const stUrl = safeStatusUrl(u.case_type, u.case_no, u.case_year);
