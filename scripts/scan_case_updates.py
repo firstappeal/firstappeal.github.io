@@ -859,7 +859,7 @@ def rule_based_order_analyzer(text, order_date_str=""):
     body = prepare_order_body(text)
     if not body or len(body.strip()) < 15:
         return {
-            "gemini_summary": "Order PDF recorded (no selectable text found — may be a scanned order). Click 'View Order PDF' to inspect or run AI Order Reader.",
+            "gemini_summary": "Order PDF recorded (no selectable text found — may be a scanned order). Click 'View Order PDF' to inspect or 'AI Analyze' with Gemini.",
             "has_directions": False,
             "directions": "",
             "deadline_date": "",

@@ -1,0 +1,44 @@
+name: Export All Cases Last Orders Excel (Gemini AI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Optional case limit (0 = all ~5,777 cases)'
+        required: false
+        default: '0'
+
+concurrency:
+  group: export-last-orders-excel
+  cancel-in-progress: false
+
+jobs:
+  export-excel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python Dependencies
+        run: |
+          pip install --quiet requests lxml beautifulsoup4 PyMuPDF openpyxl urllib3
+
+      - name: Analyze Last Order of All Cases Through Gemini & Export Excel
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python -u scripts/export_last_orders_excel.py --workers 30 --limit "${{ github.event.inputs.limit || '0' }}" --output exports/Patna_HC_All_Cases_Last_Orders.xlsx
+
+      - name: Upload Highlighted Excel Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: patna-hc-last-orders-excel
+          path: exports/Patna_HC_All_Cases_Last_Orders.xlsx
+          retention-days: 30

@@ -66,25 +66,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const apiKeyInput = document.getElementById('apiKeyInput');
   const apiKeyStatusText = document.getElementById('apiKeyStatusText');
 
-  // AI Order Reader Modal Elements
-  const aiOrderModal = document.getElementById('aiOrderModal');
-  const openAiOrderReaderBtn = document.getElementById('openAiOrderReaderBtn');
-  const closeAiOrderModalBtn = document.getElementById('closeAiOrderModalBtn');
-  const cancelAiOrderBtn = document.getElementById('cancelAiOrderBtn');
-  const aiPdfFileInput = document.getElementById('aiPdfFileInput');
-  const aiCaseKeyInput = document.getElementById('aiCaseKeyInput');
-  const aiOrderNoInput = document.getElementById('aiOrderNoInput');
-  const aiOrderDateInput = document.getElementById('aiOrderDateInput');
-  const aiOrderPreviewBox = document.getElementById('aiOrderPreviewBox');
-  const aiOrderEngineBadge = document.getElementById('aiOrderEngineBadge');
-  const aiOrderCoramBadge = document.getElementById('aiOrderCoramBadge');
-  const aiOrderSummaryPreview = document.getElementById('aiOrderSummaryPreview');
-  const aiOrderDirBox = document.getElementById('aiOrderDirBox');
-  const aiOrderDeadlinePreview = document.getElementById('aiOrderDeadlinePreview');
-  const aiOrderDirTextPreview = document.getElementById('aiOrderDirTextPreview');
-  const runAiOrderAnalyzeBtn = document.getElementById('runAiOrderAnalyzeBtn');
-  const saveAiOrderToFeedBtn = document.getElementById('saveAiOrderToFeedBtn');
-  const registerAiOrderComplianceBtn = document.getElementById('registerAiOrderComplianceBtn');
+  // Batch Last Orders Excel Export Button
+  const exportLastOrdersExcelBtn = document.getElementById('exportLastOrdersExcelBtn');
 
   // Set Year
   document.getElementById('year').textContent = new Date().getFullYear();
@@ -95,7 +78,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   let currentFilter = 'all';
   let currentSearch = '';
   let activePdfUpdate = null;
-  let lastAiUploadedUpdate = null;
 
   // Merge custom assistants into ASSISTANTS_DB
   try {
@@ -652,7 +634,7 @@ Output JSON ONLY:`;
 
   async function reanalyzeExistingOrder(upd, triggerBtn) {
     if (!upd || !upd.pdf_filename) {
-      showToast('No downloaded PDF attached to this update. Use "AI Order Reader" to upload one.', 'warning');
+      showToast('No downloaded PDF attached to this update.', 'warning');
       return;
     }
     const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
@@ -1253,185 +1235,351 @@ Output JSON ONLY:`;
     });
   }
 
-  // ── AI Order Reader Modal (Upload & Summarize any Order PDF) ─
-  function resetAiOrderModal() {
-    lastAiUploadedUpdate = null;
-    if (aiPdfFileInput) aiPdfFileInput.value = '';
-    if (aiCaseKeyInput) aiCaseKeyInput.value = '';
-    if (aiOrderNoInput) aiOrderNoInput.value = '';
-    if (aiOrderDateInput) aiOrderDateInput.value = '';
-    if (aiOrderPreviewBox) aiOrderPreviewBox.style.display = 'none';
-    if (saveAiOrderToFeedBtn) saveAiOrderToFeedBtn.style.display = 'none';
-    if (registerAiOrderComplianceBtn) registerAiOrderComplianceBtn.style.display = 'none';
+  // ── Batch Analyze Last Order of All Cases & Export Highlighted Excel (.xlsx) ──
+  const XLSX_CRC_TABLE = (() => {
+    const tbl = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      tbl[n] = c >>> 0;
+    }
+    return tbl;
+  })();
+
+  function crc32Bytes(u8) {
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) c = XLSX_CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
   }
 
-  if (openAiOrderReaderBtn) {
-    openAiOrderReaderBtn.addEventListener('click', () => {
-      resetAiOrderModal();
-      aiOrderModal.classList.add('active');
+  function buildZipStoreBlob(entries, mimeType) {
+    const encoder = new TextEncoder();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    for (const ent of entries) {
+      const nameBytes = encoder.encode(ent.name);
+      const dataBytes = typeof ent.content === 'string' ? encoder.encode(ent.content) : ent.content;
+      const crc = crc32Bytes(dataBytes);
+      const lfh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lfh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, dataBytes.length, true);
+      lv.setUint32(22, dataBytes.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lfh.set(nameBytes, 30);
+      parts.push(lfh, dataBytes);
+
+      const cdfh = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(cdfh.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, dataBytes.length, true);
+      cv.setUint32(24, dataBytes.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint32(42, offset, true);
+      cdfh.set(nameBytes, 46);
+      central.push(cdfh);
+
+      offset += lfh.length + dataBytes.length;
+    }
+    const centralLen = central.reduce((s, a) => s + a.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralLen, true);
+    ev.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, eocd], { type: mimeType });
+  }
+
+  function escXml(str) {
+    return String(str == null ? '' : str)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function colIndexToName(idx) {
+    let n = idx + 1;
+    let out = '';
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      out = String.fromCharCode(65 + rem) + out;
+      n = Math.floor((n - 1) / 26);
+    }
+    return out;
+  }
+
+  function buildHighlightedXlsxBlob(sheets) {
+    const sheetXml = (rows, colWidths) => {
+      const colsXml = colWidths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('');
+      const rowsXml = rows.map((row, rIdx) => {
+        const rowNum = rIdx + 1;
+        const cellsXml = row.cells.map((cell, cIdx) => {
+          const ref = `${colIndexToName(cIdx)}${rowNum}`;
+          const styleId = cell.style || 0;
+          if (typeof cell.value === 'number' && !isNaN(cell.value)) {
+            return `<c r="${ref}" s="${styleId}"><v>${cell.value}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escXml(cell.value)}</t></is></c>`;
+        }).join('');
+        return `<row r="${rowNum}"${row.height ? ` ht="${row.height}" customHeight="1"` : ''}>${cellsXml}</row>`;
+      }).join('');
+      const lastCol = colIndexToName(Math.max(0, colWidths.length - 1));
+      const lastRow = Math.max(1, rows.length);
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+        `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+        `<cols>${colsXml}</cols>` +
+        `<sheetData>${rowsXml}</sheetData>` +
+        `<autoFilter ref="A1:${lastCol}${lastRow}"/>` +
+        `</worksheet>`;
+    };
+
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="4">
+    <font><sz val="10"/><name val="Calibri"/></font>
+    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+    <font><b/><sz val="10"/><color rgb="FF991B1B"/><name val="Calibri"/></font>
+    <font><b/><sz val="10"/><color rgb="FF92400E"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="5">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF1E3A8A"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="6">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+  </cellXfs>
+</styleSheet>`;
+
+    const entries = [
+      {
+        name: '[Content_Types].xml',
+        content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+          `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+          `<Default Extension="xml" ContentType="application/xml"/>` +
+          `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+          `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
+          sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') +
+          `</Types>`
+      },
+      {
+        name: '_rels/.rels',
+        content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+          `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>` +
+          `</Relationships>`
+      },
+      {
+        name: 'xl/workbook.xml',
+        content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+          `<sheets>${sheets.map((s, i) => `<sheet name="${escXml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>` +
+          `</workbook>`
+      },
+      {
+        name: 'xl/_rels/workbook.xml.rels',
+        content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+          sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
+          `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+          `</Relationships>`
+      },
+      { name: 'xl/styles.xml', content: stylesXml }
+    ];
+
+    sheets.forEach((s, i) => {
+      entries.push({
+        name: `xl/worksheets/sheet${i + 1}.xml`,
+        content: sheetXml(s.rows, s.colWidths)
+      });
     });
-  }
-  if (closeAiOrderModalBtn) closeAiOrderModalBtn.addEventListener('click', () => aiOrderModal.classList.remove('active'));
-  if (cancelAiOrderBtn) cancelAiOrderBtn.addEventListener('click', () => aiOrderModal.classList.remove('active'));
 
-  if (aiPdfFileInput) {
-    aiPdfFileInput.addEventListener('change', async () => {
-      const file = aiPdfFileInput.files?.[0];
-      if (!file) return;
-      try {
-        const buf = await file.arrayBuffer();
-        const text = await extractPdfTextFromArrayBuffer(buf);
-        const meta = extractOrderMetadataFromText(text);
-        if (meta.caseKey && !aiCaseKeyInput.value) aiCaseKeyInput.value = meta.caseKey;
-        if (meta.orderNo && !aiOrderNoInput.value) aiOrderNoInput.value = meta.orderNo;
-        if (meta.orderDate && !aiOrderDateInput.value) aiOrderDateInput.value = meta.orderDate;
-      } catch (e) {
-        console.warn('Metadata pre-read skipped:', e);
+    return buildZipStoreBlob(entries, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  }
+
+  function getLatestOrderPerCase() {
+    const byCase = new Map();
+    const orderItems = allUpdates.filter(u => u.update_type === 'order' || u.update_type === 'judgment');
+    orderItems.forEach(u => {
+      const cKey = u.case_key || `${u.case_code || 'FA'}/${u.case_no || ''}/${u.case_year || ''}`;
+      const curDate = String(u.order_date || u.judgment_date || '').split('T')[0];
+      const curNum = parseInt(String(u.order_number || u.judgment_number || '0').replace(/\D+/g, ''), 10) || 0;
+      const prev = byCase.get(cKey);
+      if (!prev) {
+        byCase.set(cKey, u);
+        return;
+      }
+      const prevDate = String(prev.order_date || prev.judgment_date || '').split('T')[0];
+      const prevNum = parseInt(String(prev.order_number || prev.judgment_number || '0').replace(/\D+/g, ''), 10) || 0;
+      if (curDate > prevDate || (curDate === prevDate && curNum > prevNum)) {
+        byCase.set(cKey, u);
       }
     });
+    return Array.from(byCase.values());
   }
 
-  if (runAiOrderAnalyzeBtn) {
-    runAiOrderAnalyzeBtn.addEventListener('click', async () => {
-      const file = aiPdfFileInput?.files?.[0];
-      if (!file) {
-        alert('Please choose a court order PDF file first.');
+  function buildExcelRowsForOrders(ordersList) {
+    const headers = [
+      'Sl. No.', 'Case Number', 'Dealing Assistant', 'Appellant', 'Respondent',
+      'Order / Judgment No.', 'Order Date', 'Bench / Coram', 'Has Directions',
+      'Court Directions', 'Compliance Deadline', 'AI Summary', 'AI Engine', 'Case Status URL'
+    ];
+    const headerRow = { height: 24, cells: headers.map(h => ({ value: h, style: 1 })) };
+    const dataRows = ordersList.map((u, idx) => {
+      const hasDeadline = Boolean(u.deadline_date && String(u.deadline_date).trim());
+      const hasDir = Boolean(u.has_directions || (u.directions && String(u.directions).trim()));
+      const baseStyle = hasDeadline ? 3 : (hasDir ? 5 : 0);
+      const emphasisStyle = hasDeadline ? 2 : (hasDir ? 4 : 0);
+      const daName = u.dealing_assistant || resolveAssistant(u.case_no, u.case_year) || 'Unassigned';
+      const fallbackUrl = typeof getCaseStatusUrl === 'function'
+        ? getCaseStatusUrl(u.case_type || 'FA', u.case_no, u.case_year)
+        : 'https://patnahighcourt.gov.in/';
+      const statusUrl = u.order_url || (typeof CASE_STATUS_URLS !== 'undefined' && CASE_STATUS_URLS[u.case_key]) || fallbackUrl;
+      return {
+        cells: [
+          { value: idx + 1, style: baseStyle },
+          { value: u.case_key || `${u.case_code || 'FA'}/${u.case_no}/${u.case_year}`, style: emphasisStyle },
+          { value: daName, style: baseStyle },
+          { value: u.appellant || '', style: baseStyle },
+          { value: u.respondent || '', style: baseStyle },
+          { value: u.order_number || u.judgment_number || '', style: baseStyle },
+          { value: u.order_date || u.judgment_date || '', style: baseStyle },
+          { value: u.coram || '', style: baseStyle },
+          { value: hasDir ? 'YES' : 'NO', style: emphasisStyle },
+          { value: u.directions || '', style: hasDir ? emphasisStyle : baseStyle },
+          { value: u.deadline_date || '', style: hasDeadline ? 2 : baseStyle },
+          { value: u.gemini_summary || u.details || '', style: baseStyle },
+          { value: u.ai_engine || 'Legal Rule Analyzer', style: baseStyle },
+          { value: statusUrl, style: baseStyle }
+        ]
+      };
+    });
+    return [headerRow, ...dataRows];
+  }
+
+  if (exportLastOrdersExcelBtn) {
+    exportLastOrdersExcelBtn.addEventListener('click', async () => {
+      const lastOrders = getLatestOrderPerCase();
+      if (lastOrders.length === 0) {
+        showToast('No court order records loaded in Case Updates yet.', 'warning');
         return;
       }
 
-      const orig = runAiOrderAnalyzeBtn.innerHTML;
-      runAiOrderAnalyzeBtn.disabled = true;
-      runAiOrderAnalyzeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Reading &amp; Analyzing…';
+      const apiKey = (localStorage.getItem('gemini_api_key') || '').trim();
+      if (!apiKey) {
+        showToast('No Gemini API key configured — using Legal Rule Analyzer fallback for unanalyzed orders. Set key in Gemini AI Setup.', 'warning');
+      }
 
+      const origHtml = exportLastOrdersExcelBtn.innerHTML;
+      exportLastOrdersExcelBtn.disabled = true;
+
+      let geminiDone = 0;
+      let fallbackDone = 0;
       try {
-        const buf = await file.arrayBuffer();
-        const text = await extractPdfTextFromArrayBuffer(buf);
-        const meta = extractOrderMetadataFromText(text);
+        const toAnalyze = lastOrders.filter(u =>
+          u.pdf_filename && !String(u.ai_engine || '').startsWith('Gemini')
+        );
 
-        const rawKey = (aiCaseKeyInput.value || meta.caseKey || '').trim().toUpperCase();
-        const mKey = rawKey.match(/^(FA|MA|SA)\/(\d+)\/(\d{4})$/) || normalizeCaseKey(rawKey).match(/^(\d+)\/(\d{4})$/);
-        let caseCode = 'FA';
-        let caseNo = '';
-        let caseYear = '';
-        let caseKey = rawKey || 'FA/Unknown';
-        if (mKey && mKey.length === 4) {
-          caseCode = mKey[1];
-          caseNo = mKey[2];
-          caseYear = mKey[3];
-          caseKey = `${caseCode}/${caseNo}/${caseYear}`;
-        } else if (mKey && mKey.length === 3) {
-          caseNo = mKey[1];
-          caseYear = mKey[2];
-          caseKey = `FA/${caseNo}/${caseYear}`;
-        }
+        for (let i = 0; i < toAnalyze.length; i++) {
+          const upd = toAnalyze[i];
+          exportLastOrdersExcelBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Gemini ${i + 1}/${toAnalyze.length}…`;
+          try {
+            const resp = await fetch(`orders_pdf/${encodeURIComponent(upd.pdf_filename)}?t=${Date.now()}`, { cache: 'no-store' });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const buf = await resp.arrayBuffer();
+            const text = await extractPdfTextFromArrayBuffer(buf);
+            const analysis = await analyzeOrderTextInBrowser(text, upd.order_date || upd.judgment_date, buf);
 
-        const ordNo = (aiOrderNoInput.value || meta.orderNo || '1').trim();
-        const ordDate = aiOrderDateInput.value || meta.orderDate || getLocalYmd();
-        if (!aiCaseKeyInput.value && caseKey !== 'FA/Unknown') aiCaseKeyInput.value = caseKey;
-        if (!aiOrderNoInput.value && ordNo) aiOrderNoInput.value = ordNo;
-        if (!aiOrderDateInput.value && ordDate) aiOrderDateInput.value = ordDate;
+            upd.gemini_summary = analysis.gemini_summary;
+            upd.has_directions = analysis.has_directions;
+            upd.directions = analysis.directions;
+            upd.deadline_date = analysis.deadline_date;
+            if (analysis.coram) upd.coram = analysis.coram;
+            upd.ai_engine = analysis.engine;
+            upd.ai_analyzed_locally = true;
 
-        const analysis = await analyzeOrderTextInBrowser(text, ordDate, buf);
-        const effCaseKey = (caseKey !== 'FA/Unknown' ? caseKey : (analysis.case_key || caseKey));
-        const parties = resolveParties(effCaseKey);
-        const effMatch = effCaseKey.match(/^(FA|MA|SA|CA)\/(\d+)\/(\d{4})$/i);
-        const effCode = effMatch ? effMatch[1].toUpperCase() : caseCode;
-        const finalNo = caseNo || (effMatch ? effMatch[2] : '');
-        const finalYear = caseYear || (effMatch ? effMatch[3] : '');
-        const daName = resolveAssistant(finalNo, finalYear);
+            if (String(analysis.engine || '').startsWith('Gemini')) geminiDone++;
+            else fallbackDone++;
 
-        lastAiUploadedUpdate = {
-          id: `upd_local_${Date.now()}`,
-          case_type: effCode === 'MA' ? 'Misc. Appeal' : (effCode === 'SA' ? 'Second Appeal' : (effCode === 'CA' ? 'Civil Appeal' : 'First Appeal')),
-          case_code: effCode,
-          case_no: finalNo,
-          case_year: finalYear,
-          case_key: effCaseKey,
-          dealing_assistant: daName,
-          appellant: parties.appellant || '',
-          respondent: parties.respondent || '',
-          update_type: 'order',
-          title: `Court Order Analyzed (Order No. ${analysis.order_number || ordNo})`,
-          order_number: analysis.order_number || ordNo,
-          order_date: ordDate,
-          coram: analysis.coram || meta.coram || 'Patna High Court',
-          detected_at: new Date().toISOString(),
-          status: 'new',
-          gemini_summary: analysis.gemini_summary,
-          has_directions: analysis.has_directions,
-          directions: analysis.directions,
-          deadline_date: analysis.deadline_date,
-          ai_engine: analysis.engine,
-          ai_analyzed_locally: true,
-          details: `Uploaded Order PDF (${file.name}), Date: ${ordDate}`
-        };
-
-        aiOrderEngineBadge.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(analysis.engine)}`;
-        aiOrderCoramBadge.textContent = lastAiUploadedUpdate.coram;
-        aiOrderSummaryPreview.textContent = analysis.gemini_summary;
-
-        if (analysis.has_directions && analysis.directions) {
-          aiOrderDirBox.style.display = 'flex';
-          aiOrderDirTextPreview.textContent = `"${analysis.directions}"`;
-          if (analysis.deadline_date) {
-            aiOrderDeadlinePreview.style.display = 'inline-flex';
-            aiOrderDeadlinePreview.innerHTML = `<i class="fa-solid fa-calendar-check"></i> Deadline: ${esc(formatDisplayDate(analysis.deadline_date))}`;
-          } else {
-            aiOrderDeadlinePreview.style.display = 'none';
+            if (window.PortalDB && typeof window.PortalDB.updateCaseUpdateStatus === 'function') {
+              await window.PortalDB.updateCaseUpdateStatus(upd.id, upd.status || 'new', upd.compliance_id || null, {
+                gemini_summary: upd.gemini_summary,
+                has_directions: upd.has_directions,
+                directions: upd.directions,
+                deadline_date: upd.deadline_date,
+                coram: upd.coram,
+                ai_engine: upd.ai_engine,
+                ai_analyzed_locally: true
+              }).catch(() => {});
+            }
+          } catch (err) {
+            fallbackDone++;
+            console.warn(`Batch order analysis skipped for ${upd.case_key}:`, err);
           }
-        } else {
-          aiOrderDirBox.style.display = 'none';
         }
 
-        aiOrderPreviewBox.style.display = 'block';
-        saveAiOrderToFeedBtn.style.display = 'inline-flex';
-        registerAiOrderComplianceBtn.style.display = 'inline-flex';
-        showToast(`Order analyzed with ${analysis.engine}!`, 'success');
-      } catch (err) {
-        console.error('AI Order Reader error:', err);
-        showToast(`Could not analyze PDF: ${err.message}`, 'warning');
+        if (toAnalyze.length > 0) {
+          persistLocalUpdates();
+          updateKPIs();
+          renderFeed();
+        }
+
+        const actionOnly = lastOrders
+          .filter(u => u.has_directions || (u.directions && String(u.directions).trim()) || (u.deadline_date && String(u.deadline_date).trim()))
+          .sort((a, b) => {
+            const da = a.deadline_date || '9999-12-31';
+            const db = b.deadline_date || '9999-12-31';
+            return da.localeCompare(db);
+          });
+
+        const colWidths = [8, 16, 20, 26, 26, 16, 14, 28, 15, 42, 18, 52, 24, 38];
+        const blob = buildHighlightedXlsxBlob([
+          { name: 'Directions & Deadlines', colWidths, rows: buildExcelRowsForOrders(actionOnly) },
+          { name: 'All Last Orders', colWidths, rows: buildExcelRowsForOrders(lastOrders) }
+        ]);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Patna_HC_Last_Orders_${getLocalYmd()}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+        showToast(
+          `Excel exported (${lastOrders.length} cases, ${actionOnly.length} with directions/deadlines${geminiDone ? `, ${geminiDone} via Gemini` : ''}${fallbackDone ? `, ${fallbackDone} rule fallback` : ''}).`,
+          'success'
+        );
       } finally {
-        runAiOrderAnalyzeBtn.disabled = false;
-        runAiOrderAnalyzeBtn.innerHTML = orig;
-      }
-    });
-  }
-
-  async function saveUploadedOrderToFeed() {
-    if (!lastAiUploadedUpdate) return null;
-    if (!allUpdates.some(u => u.id === lastAiUploadedUpdate.id)) {
-      try {
-        if (window.PortalDB && typeof window.PortalDB.insertCaseUpdate === 'function') {
-          await window.PortalDB.insertCaseUpdate(lastAiUploadedUpdate);
-        }
-      } catch (err) {
-        console.error('Failed saving uploaded order to Supabase:', err);
-        showToast(`Warning: Saved locally, remote sync failed (${err.message || 'network error'}).`, 'warning');
-      }
-      allUpdates.unshift(lastAiUploadedUpdate);
-      persistLocalUpdates();
-      updateKPIs();
-      renderFeed();
-    }
-    return lastAiUploadedUpdate;
-  }
-
-  if (saveAiOrderToFeedBtn) {
-    saveAiOrderToFeedBtn.addEventListener('click', async () => {
-      const saved = await saveUploadedOrderToFeed();
-      if (saved) {
-        aiOrderModal.classList.remove('active');
-        showToast(`Added ${saved.case_key} Order No. ${saved.order_number} to Case Updates feed.`, 'success');
-      }
-    });
-  }
-
-  if (registerAiOrderComplianceBtn) {
-    registerAiOrderComplianceBtn.addEventListener('click', async () => {
-      const saved = await saveUploadedOrderToFeed();
-      if (saved) {
-        aiOrderModal.classList.remove('active');
-        openAssentModal(saved);
+        exportLastOrdersExcelBtn.disabled = false;
+        exportLastOrdersExcelBtn.innerHTML = origHtml;
       }
     });
   }
@@ -1440,10 +1588,10 @@ Output JSON ONLY:`;
   function checkApiKeyStatus() {
     const savedKey = (localStorage.getItem('gemini_api_key') || '').trim();
     if (savedKey) {
-      apiKeyStatusText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> Gemini API Key Configured (${esc(savedKey.substring(0, 7))}...) — Browser &amp; AI Order Reader Active`;
+      apiKeyStatusText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> Gemini API Key Configured (${esc(savedKey.substring(0, 7))}...) — Gemini AI Active`;
       apiKeyInput.value = savedKey;
     } else {
-      apiKeyStatusText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--primary-blue);"></i> High Court Legal Parser Active (Add a Gemini key for full LLM order summaries)`;
+      apiKeyStatusText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--primary-blue);"></i> High Court Legal Parser Fallback Active (Add a Gemini key to run Gemini AI first)`;
       apiKeyInput.value = '';
     }
   }
@@ -1460,10 +1608,10 @@ Output JSON ONLY:`;
     const key = apiKeyInput.value.trim();
     if (key) {
       localStorage.setItem('gemini_api_key', key);
-      showToast('Gemini API Key saved! You can now click "AI Analyze" on orders or use AI Order Reader.', 'success');
+      showToast('Gemini API Key saved! Click "AI Analyze" or "Last Orders Excel" to analyze orders with Gemini first.', 'success');
     } else {
       localStorage.removeItem('gemini_api_key');
-      showToast('Cleared custom API key. Using built-in legal parser.', 'info');
+      showToast('Cleared custom API key. Using built-in legal parser fallback.', 'info');
     }
     checkApiKeyStatus();
     apiKeyModal.classList.remove('active');

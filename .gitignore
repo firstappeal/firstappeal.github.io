@@ -92,3 +92,6 @@ coverage.xml
 scripts/*.json
 !scripts/case_status_snapshots.json
 !scripts/case_updates_progress.json
+scripts/last_orders_pdf_cache/
+exports/
+*.xlsx

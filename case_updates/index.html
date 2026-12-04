@@ -35,8 +35,8 @@
         <span class="live-sync-indicator" id="liveSyncStatus" title="Automated GitHub Actions schedule: 08:00, 15:00 &amp; 22:30 IST">
           <i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Cloud Sync Active
         </span>
-        <button type="button" class="btn btn-secondary" id="openAiOrderReaderBtn" title="Upload &amp; Analyze any Order PDF using Gemini AI">
-          <i class="fa-solid fa-file-medical"></i> AI Order Reader
+        <button type="button" class="btn btn-secondary" id="exportLastOrdersExcelBtn" title="Analyze the last order of all cases through Gemini AI and download highlighted Excel report">
+          <i class="fa-solid fa-download"></i> Last Orders Excel
         </button>
         <button type="button" class="btn btn-secondary" id="openApiKeyModalBtn" title="Configure Gemini AI Key">
           <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini AI Setup
@@ -368,83 +368,6 @@
     </div>
   </div>
 
-  <!-- ── AI ORDER READER MODAL ───────────────────────────────── -->
-  <div class="modal-overlay" id="aiOrderModal">
-    <div class="modal-content" style="max-width: 680px;">
-      <div class="modal-header">
-        <div class="modal-title-with-icon">
-          <div class="modal-icon-badge" style="background: rgba(139, 92, 246, 0.15); color: #a78bfa;">
-            <i class="fa-solid fa-wand-magic-sparkles"></i>
-          </div>
-          <div>
-            <h2>AI Order Reader &amp; Summarizer</h2>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
-              Upload any Patna High Court Order PDF to extract summary, directions &amp; compliance deadline
-            </p>
-          </div>
-        </div>
-        <button type="button" class="modal-close-btn" id="closeAiOrderModalBtn">&times;</button>
-      </div>
-
-      <div class="modal-body" style="max-height: 75vh; overflow-y: auto;">
-        <div class="form-group">
-          <label for="aiPdfFileInput">Select Court Order PDF <span class="required">*</span></label>
-          <input type="file" id="aiPdfFileInput" accept="application/pdf,.pdf" class="form-control">
-          <div class="field-hint">Uses PDF.js to read the order text and Gemini AI (or High Court legal analyzer if no API key is configured).</div>
-        </div>
-
-        <div class="form-grid" style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 12px;">
-          <div class="form-group">
-            <label for="aiCaseKeyInput">Case Number</label>
-            <input type="text" class="form-control" id="aiCaseKeyInput" placeholder="e.g. FA/227/1966">
-          </div>
-          <div class="form-group">
-            <label for="aiOrderNoInput">Order No.</label>
-            <input type="text" class="form-control" id="aiOrderNoInput" placeholder="e.g. 88">
-          </div>
-          <div class="form-group">
-            <label for="aiOrderDateInput">Order Date</label>
-            <input type="date" class="form-control" id="aiOrderDateInput">
-          </div>
-        </div>
-
-        <div id="aiOrderPreviewBox" style="display:none; margin-top: 16px;">
-          <div class="ai-summary-box" style="margin-top: 0;">
-            <div class="ai-header">
-              <div class="ai-badge" id="aiOrderEngineBadge">
-                <i class="fa-solid fa-wand-magic-sparkles"></i> AI Order Summary
-              </div>
-              <span id="aiOrderCoramBadge" style="font-size:0.78rem; color: var(--text-muted);"></span>
-            </div>
-            <div class="ai-text" id="aiOrderSummaryPreview"></div>
-            <div class="direction-highlight-box" id="aiOrderDirBox" style="display:none;">
-              <div class="direction-title">
-                <span><i class="fa-solid fa-bullhorn"></i> Court Direction Identified:</span>
-                <span class="deadline-pill" id="aiOrderDeadlinePreview" style="display:none;"></span>
-              </div>
-              <div class="direction-content" id="aiOrderDirTextPreview"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="modal-footer" style="justify-content: space-between;">
-        <button type="button" class="btn btn-secondary" id="runAiOrderAnalyzeBtn">
-          <i class="fa-solid fa-wand-magic-sparkles"></i> Analyze PDF
-        </button>
-        <div style="display:flex; gap:0.65rem;">
-          <button type="button" class="btn btn-secondary" id="cancelAiOrderBtn">Close</button>
-          <button type="button" class="btn btn-primary" id="saveAiOrderToFeedBtn" style="display:none;">
-            <i class="fa-solid fa-plus"></i> Add to Case Updates
-          </button>
-          <button type="button" class="btn btn-success" id="registerAiOrderComplianceBtn" style="display:none;">
-            <i class="fa-solid fa-clipboard-check"></i> Register Compliance
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- TOAST NOTIFICATION CONTAINER -->
   <div id="toastContainer" class="toast-container"></div>
 
@@ -464,6 +387,6 @@
   <script>document.write('<script src="../shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script src="../shared/db.js?v=12"></script>
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>
