@@ -290,18 +290,28 @@ def save_updates(updates, meta=None, min_date=BASELINE_MIN_DATE):
     atomic_write_json(PROGRESS_PATH, updates, indent=2, ensure_ascii=False)
 
     if meta is None:
+        existing_meta = {}
+        if os.path.exists(OUTPUT_JS_PATH):
+            try:
+                with open(OUTPUT_JS_PATH, 'r', encoding='utf-8') as f:
+                    parsed_meta = extract_js_json(f.read(), 'CASE_UPDATES_META')
+                if isinstance(parsed_meta, dict):
+                    existing_meta = parsed_meta
+            except Exception:
+                existing_meta = {}
+        snap_count = len(load_snapshots())
         now_ist = datetime.now(IST)
         meta = {
-            "baseline_epoch": BASELINE_EPOCH,
-            "last_updated_at": now_ist.isoformat(),
-            "last_updated_ist": now_ist.strftime("%d %b %Y, %I:%M %p IST"),
-            "cases_scanned": 0,
-            "total_cases": 0,
-            "snapshots_count": 0,
-            "new_updates_added": 0,
+            "baseline_epoch": existing_meta.get("baseline_epoch") or BASELINE_EPOCH,
+            "last_updated_at": existing_meta.get("last_updated_at") or now_ist.isoformat(),
+            "last_updated_ist": existing_meta.get("last_updated_ist") or now_ist.strftime("%d %b %Y, %I:%M %p IST"),
+            "cases_scanned": existing_meta.get("cases_scanned") or snap_count,
+            "total_cases": existing_meta.get("total_cases") or snap_count,
+            "snapshots_count": existing_meta.get("snapshots_count") or snap_count,
+            "new_updates_added": existing_meta.get("new_updates_added", 0),
             "total_updates": len(updates),
-            "duration_seconds": 0,
-            "status": "completed"
+            "duration_seconds": existing_meta.get("duration_seconds", 0),
+            "status": existing_meta.get("status") or "completed"
         }
 
     js_content = f"""/* ============================================================
