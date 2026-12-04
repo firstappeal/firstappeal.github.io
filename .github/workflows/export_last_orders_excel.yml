@@ -1,8 +1,12 @@
-name: Export All Cases Last Orders Excel (Gemini AI)
+name: Export All Cases Last Orders Excel
 
 on:
   workflow_dispatch:
     inputs:
+      engine:
+        description: 'Analyzer engine: rule (Fast Legal Rule Analyzer) or gemini (Gemini AI first)'
+        required: false
+        default: 'rule'
       limit:
         description: 'Optional case limit (0 = all ~5,777 cases)'
         required: false
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   export-excel:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 90
 
     steps:
       - name: Checkout Repository
@@ -30,11 +34,15 @@ jobs:
         run: |
           pip install --quiet requests lxml beautifulsoup4 PyMuPDF openpyxl urllib3
 
-      - name: Analyze Last Order of All Cases Through Gemini & Export Excel
+      - name: Analyze Last Order of All Cases & Export Highlighted Excel
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/export_last_orders_excel.py --workers 24 --limit "${{ github.event.inputs.limit || '0' }}" --output exports/Patna_HC_All_Cases_Last_Orders.xlsx
+          if [ "${{ github.event.inputs.engine || 'rule' }}" = "gemini" ]; then
+            python -u scripts/export_last_orders_excel.py --workers 24 --limit "${{ github.event.inputs.limit || '0' }}" --output exports/Patna_HC_All_Cases_Last_Orders.xlsx
+          else
+            python -u scripts/export_last_orders_excel.py --workers 48 --rule-only --limit "${{ github.event.inputs.limit || '0' }}" --output exports/Patna_HC_All_Cases_Last_Orders.xlsx
+          fi
 
       - name: Upload Highlighted Excel Report
         if: always()

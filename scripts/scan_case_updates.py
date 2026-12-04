@@ -884,9 +884,9 @@ def rule_based_order_analyzer(text, order_date_str=""):
             deadline_date = parsed_dt
             directions_list.append(f"List / take up the case on {raw_dt}.")
 
-    # 2. Duration-based deadline: "within four weeks", "after 2 weeks", "within 15 days", "within two months"
+    # 2. Duration-based deadline: "within four weeks", "after 2 weeks", "two weeks time is granted", etc.
     m_dur = re.search(
-        r'(?:within|after|period\s+of|returnable\s+(?:within|in)|time\s+of)\s+([a-zA-Z0-9]+)\s+(weeks?|days?|months?)',
+        r'(?:(?:within|after|period\s+of|returnable\s+(?:within|in)|time\s+of)\s+([a-zA-Z0-9]+)\s+(weeks?|days?|months?)|\b([a-zA-Z0-9]+)\s+(weeks?|days?|months?)(?:\s*[\'\u2019]?\s*time\b|\s+is\s+(?:hereby\s+)?granted\b|\s+to\s+(?:file|remove|comply|deposit|take)))',
         body,
         re.IGNORECASE
     )
@@ -895,8 +895,8 @@ def rule_based_order_analyzer(text, order_date_str=""):
             'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6,
             'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10, 'eleven': 11, 'twelve': 12
         }
-        val_str = m_dur.group(1).lower()
-        unit = m_dur.group(2).lower()
+        val_str = (m_dur.group(1) or m_dur.group(3) or '').lower()
+        unit = (m_dur.group(2) or m_dur.group(4) or '').lower()
         n_val = int(val_str) if val_str.isdigit() else num_map.get(val_str)
         if n_val and order_date_str:
             try:
@@ -918,8 +918,9 @@ def rule_based_order_analyzer(text, order_date_str=""):
         (r'\bissue\s+(?:appeal\s+|show[- ]?cause\s+)?notice', "Issue notice to respondent(s)", True),
         (r'\b(?:talbana|requisites|registered\s+cover)\b', "File requisites / talbana / registered cover", True),
         (r'\bfile\s+(?:counter\s+affidavit|supplementary\s+affidavit|rejoinder|written\s+statement|reply)\b', "File affidavit / reply", True),
-        (r'\b(?:deficit\s+court\s+fee|remove\s+(?:the\s+)?defects?|stamp\s+report)\b', "Remove defects / comply with stamp report", True),
+        (r'\b(?:deficit\s+court\s+fee|remove\s+(?:the\s+)?defects?|stamp\s+report|comply\s+(?:with\s+)?(?:the\s+)?office\s+(?:note|report))\b', "Comply with office note / remove defects", True),
         (r'\bsubstitut(?:e|ion)\b', "Substitution / legal heirs steps directed", True),
+        (r'\b(?:limitation\s+petition|condonation\s+of\s+delay|I\.?A\.?\s*No\.?)\b', "Interlocutory / limitation application steps directed", True),
         (r'\b(?:interim\s+order|stay(?:ed)?|status\s+quo)\b', "Interim stay / status quo order passed", True),
         (r'\badmitted?\b', "Appeal admitted for hearing", False),
         (r'\b(?:dismissed|disposed\s+of|allowed)\b', "Matter disposed / final order passed", False),

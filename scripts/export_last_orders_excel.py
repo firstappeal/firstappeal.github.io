@@ -329,13 +329,14 @@ def main():
     parser.add_argument('--workers', type=int, default=24, help='Concurrent worker threads (default: 24)')
     parser.add_argument('--single-case', type=str, default=None, help='Analyze a single case key (e.g. FA/213/1974)')
     parser.add_argument('--no-resume', action='store_true', help='Ignore cached progress in scripts/last_orders_cache.json')
+    parser.add_argument('--rule-only', action='store_true', help='Use built-in Legal Rule Analyzer directly for fast batch processing (skip Gemini API)')
     parser.add_argument('--allow-no-gemini', action='store_true', help='Allow running without a GEMINI_API_KEY (uses Legal Rule Analyzer fallback)')
     args = parser.parse_args()
 
-    api_key = (args.api_key or os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY') or '').strip()
-    if not api_key and not args.allow_no_gemini:
+    api_key = '' if args.rule_only else (args.api_key or os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY') or '').strip()
+    if not api_key and not args.allow_no_gemini and not args.rule_only:
         print('ERROR: No GEMINI_API_KEY provided. Pass --api-key YOUR_KEY or set GEMINI_API_KEY environment variable.')
-        print('       (Use --allow-no-gemini only if you intentionally want a Legal Rule Analyzer-only export.)')
+        print('       (Use --rule-only or --allow-no-gemini for Legal Rule Analyzer mode.)')
         sys.exit(2)
 
     default_name = f"Patna_HC_All_Cases_Last_Orders_{datetime.now(scu.IST).strftime('%Y-%m-%d')}.xlsx"
