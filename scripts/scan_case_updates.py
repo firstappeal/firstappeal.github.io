@@ -1041,7 +1041,7 @@ Output JSON format ONLY:
 }}"""
         parts_payload = [{"text": prompt}]
 
-    models_to_try = ['gemini-2.5-flash', 'gemini-2.0-flash']
+    models_to_try = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
     for model_name in models_to_try:
         for attempt in range(2):
             try:
@@ -1050,7 +1050,6 @@ Output JSON format ONLY:
                 body = {
                     "contents": [{"parts": parts_payload}],
                     "generationConfig": {
-                        "temperature": 0.1,
                         "responseMimeType": "application/json"
                     }
                 }
@@ -1066,11 +1065,22 @@ Output JSON format ONLY:
                 if not candidates:
                     break
                 parts = candidates[0].get("content", {}).get("parts", [])
-                resp_text = "".join(p.get("text", "") for p in parts).strip()
+                resp_text = "".join(
+                    p.get("text", "") for p in parts
+                    if not p.get("thought") and p.get("text")
+                ).strip()
                 if resp_text.startswith("```"):
                     resp_text = re.sub(r'^```(?:json)?\s*', '', resp_text)
                     resp_text = re.sub(r'\s*```$', '', resp_text)
-                parsed = json.loads(resp_text)
+                try:
+                    parsed = json.loads(resp_text)
+                except Exception:
+                    first_brace = resp_text.find('{')
+                    last_brace = resp_text.rfind('}')
+                    if first_brace != -1 and last_brace > first_brace:
+                        parsed = json.loads(resp_text[first_brace:last_brace + 1])
+                    else:
+                        raise
                 return {
                     "gemini_summary": clean_ws(parsed.get("summary", "")) or "Court order summarized.",
                     "has_directions": bool(parsed.get("has_directions", False)),

@@ -472,6 +472,85 @@ document.addEventListener('DOMContentLoaded', async () => {
     return images;
   }
 
+  function extractFirstJsonObject(rawText) {
+    const cleaned = String(rawText || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    try {
+      return JSON.parse(cleaned);
+    } catch (_) {}
+    const start = cleaned.indexOf('{');
+    if (start === -1) throw new Error('No JSON object in Gemini response');
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    for (let i = start; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inStr = false;
+      } else {
+        if (ch === '"') inStr = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            return JSON.parse(cleaned.slice(start, i + 1));
+          }
+        }
+      }
+    }
+    throw new Error('Malformed JSON object in Gemini response');
+  }
+
+  async function callGeminiOrderAnalysis(apiKey, parts) {
+    const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+    let lastError = 'Unknown error';
+
+    for (const model of models) {
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: {
+              responseMimeType: 'application/json'
+            }
+          })
+        });
+        if (!resp.ok) {
+          let apiMsg = `HTTP ${resp.status}`;
+          try {
+            const errBody = await resp.json();
+            if (errBody?.error?.message) apiMsg = `HTTP ${resp.status}: ${errBody.error.message}`;
+          } catch (_) {}
+          lastError = apiMsg;
+          console.warn(`Gemini ${model} failed: ${apiMsg}`);
+          continue;
+        }
+        const data = await resp.json();
+        const candidateParts = (data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought && p.text);
+        const rawText = candidateParts.map(p => p.text).join('').trim();
+        if (!rawText) {
+          const finishReason = data.candidates?.[0]?.finishReason || data.promptFeedback?.blockReason || 'Empty response';
+          lastError = String(finishReason);
+          console.warn(`Gemini ${model} returned empty text (${lastError})`);
+          continue;
+        }
+        const parsed = extractFirstJsonObject(rawText);
+        return { model, parsed };
+      } catch (e) {
+        lastError = e?.message || 'Network/parse error';
+        console.warn(`Gemini ${model} error:`, e);
+      }
+    }
+
+    throw new Error(lastError);
+  }
+
   async function analyzeOrderTextInBrowser(text, orderDateStr, pdfArrayBuffer = null) {
     const apiKey = (localStorage.getItem('gemini_api_key') || '').trim();
     const meta = extractOrderMetadataFromText(text || '');
@@ -507,39 +586,21 @@ Read all printed or handwritten text in the attached page image(s) carefully and
           parts.push({ inline_data: { mime_type: 'image/png', data: b64 } });
         });
 
-        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
-          try {
-            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': apiKey
-              },
-              body: JSON.stringify({
-                contents: [{ parts }],
-                generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-              })
-            });
-            if (!resp.ok) continue;
-            const data = await resp.json();
-            const rawText = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-            const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-            const parsed = JSON.parse(cleaned);
-            return {
-              gemini_summary: parsed.summary || 'Scanned order transcribed and summarized via Gemini Vision OCR.',
-              has_directions: Boolean(parsed.has_directions),
-              directions: parsed.directions || '',
-              deadline_date: parsed.deadline_date || '',
-              coram: parsed.coram || meta.coram,
-              case_key: parsed.case_key || meta.caseKey,
-              order_number: parsed.order_number || meta.orderNo,
-              engine: `Gemini Vision OCR (${model})`
-            };
-          } catch (e) {
-            console.warn(`Gemini Vision OCR ${model} error:`, e);
-          }
+        try {
+          const { model, parsed } = await callGeminiOrderAnalysis(apiKey, parts);
+          return {
+            gemini_summary: parsed.summary || 'Scanned order transcribed and summarized via Gemini Vision OCR.',
+            has_directions: Boolean(parsed.has_directions),
+            directions: parsed.directions || '',
+            deadline_date: parsed.deadline_date || '',
+            coram: parsed.coram || meta.coram,
+            case_key: parsed.case_key || meta.caseKey,
+            order_number: parsed.order_number || meta.orderNo,
+            engine: `Gemini Vision OCR (${model})`
+          };
+        } catch (err) {
+          showToast(`Gemini Vision OCR failed (${err.message.slice(0, 110)}) — used built-in parser.`, 'warning');
         }
-        showToast('Gemini Vision OCR failed for scanned PDF — could not extract text automatically.', 'warning');
       } else {
         showToast('Could not render PDF pages for scanned OCR.', 'warning');
       }
@@ -567,46 +628,20 @@ Return ONLY a valid JSON object with:
 
 Output JSON ONLY:`;
 
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-    for (const model of models) {
-      try {
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey
-          },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.1,
-              responseMimeType: 'application/json'
-            }
-          })
-        });
-        if (!resp.ok) {
-          console.warn(`Gemini ${model} HTTP ${resp.status}`);
-          continue;
-        }
-        const data = await resp.json();
-        const rawText = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-        const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-        const parsed = JSON.parse(cleaned);
-        return {
-          gemini_summary: parsed.summary || 'Court order summarized by Gemini AI.',
-          has_directions: Boolean(parsed.has_directions),
-          directions: parsed.directions || '',
-          deadline_date: parsed.deadline_date || '',
-          coram: meta.coram,
-          engine: `Gemini AI (${model})`
-        };
-      } catch (e) {
-        console.warn(`Gemini ${model} error:`, e);
-      }
+    try {
+      const { model, parsed } = await callGeminiOrderAnalysis(apiKey, [{ text: prompt }]);
+      return {
+        gemini_summary: parsed.summary || 'Court order summarized by Gemini AI.',
+        has_directions: Boolean(parsed.has_directions),
+        directions: parsed.directions || '',
+        deadline_date: parsed.deadline_date || '',
+        coram: meta.coram,
+        engine: `Gemini AI (${model})`
+      };
+    } catch (err) {
+      showToast(`Gemini API call failed (${err.message.slice(0, 110)}) — used built-in High Court legal parser.`, 'warning');
+      return parsePatnaOrderHeuristic(text, orderDateStr);
     }
-
-    showToast('Gemini API call failed — used built-in High Court legal parser.', 'warning');
-    return parsePatnaOrderHeuristic(text, orderDateStr);
   }
 
   function persistLocalUpdates() {
@@ -627,7 +662,7 @@ Output JSON ONLY:`;
     }
 
     try {
-      const resp = await fetch(`orders_pdf/${upd.pdf_filename}?t=${Date.now()}`, { cache: 'no-store' });
+      const resp = await fetch(`orders_pdf/${encodeURIComponent(upd.pdf_filename)}?t=${Date.now()}`, { cache: 'no-store' });
       if (!resp.ok) throw new Error(`Could not fetch PDF (${resp.status})`);
       const buf = await resp.arrayBuffer();
       const text = await extractPdfTextFromArrayBuffer(buf);
@@ -655,7 +690,9 @@ Output JSON ONLY:`;
       }
       updateKPIs();
       renderFeed();
-      showToast(`Order analyzed via ${analysis.engine}!`, 'success');
+      if (String(analysis.engine || '').startsWith('Gemini')) {
+        showToast(`Order analyzed via ${analysis.engine}!`, 'success');
+      }
     } catch (err) {
       console.error('AI order re-analysis failed:', err);
       showToast(`AI Order analysis error: ${err.message}`, 'warning');
