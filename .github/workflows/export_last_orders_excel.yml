@@ -15,7 +15,7 @@ concurrency:
 jobs:
   export-excel:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
 
     steps:
       - name: Checkout Repository
@@ -34,11 +34,13 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/export_last_orders_excel.py --workers 30 --limit "${{ github.event.inputs.limit || '0' }}" --output exports/Patna_HC_All_Cases_Last_Orders.xlsx
+          python -u scripts/export_last_orders_excel.py --workers 24 --limit "${{ github.event.inputs.limit || '0' }}" --output exports/Patna_HC_All_Cases_Last_Orders.xlsx
 
       - name: Upload Highlighted Excel Report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: patna-hc-last-orders-excel
           path: exports/Patna_HC_All_Cases_Last_Orders.xlsx
+          if-no-files-found: warn
           retention-days: 30

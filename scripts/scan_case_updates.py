@@ -1043,7 +1043,7 @@ Output JSON format ONLY:
 
     models_to_try = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
     for model_name in models_to_try:
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
                 hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key}
@@ -1054,8 +1054,10 @@ Output JSON format ONLY:
                     }
                 }
                 resp = requests.post(endpoint, headers=hdrs, json=body, timeout=45)
-                if resp.status_code == 429 and attempt == 0:
-                    time.sleep(2.0)
+                if resp.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+                    retry_hdr = resp.headers.get("Retry-After")
+                    delay = min(15.0, float(retry_hdr)) if (retry_hdr and retry_hdr.isdigit()) else min(12.0, 2.5 * (2 ** attempt))
+                    time.sleep(delay + (0.2 * (attempt + 1)))
                     continue
                 if resp.status_code != 200:
                     print(f"  [Gemini REST {model_name} HTTP {resp.status_code}]: {resp.text[:180]}")
@@ -1089,6 +1091,12 @@ Output JSON format ONLY:
                     "coram": clean_ws(parsed.get("coram", "")) or coram,
                     "ai_engine": f"{engine_prefix} ({model_name})"
                 }
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+                print(f"  [Gemini REST {model_name} Retry {attempt + 1}]: {e.__class__.__name__}")
+                if attempt < 2:
+                    time.sleep(2.0 * (attempt + 1))
+                    continue
+                break
             except Exception as e:
                 print(f"  [Gemini REST {model_name} Error]: {e.__class__.__name__}")
                 break

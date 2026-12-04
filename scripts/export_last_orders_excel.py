@@ -34,6 +34,7 @@ import scan_case_updates as scu  # noqa: E402
 CACHE_PATH = os.path.join(SCRIPT_DIR, 'last_orders_cache.json')
 PDF_CACHE_DIR = os.path.join(SCRIPT_DIR, 'last_orders_pdf_cache')
 EXPORT_DIR = os.path.join(scu.BASE_DIR, 'exports')
+GEMINI_SEMAPHORE = threading.Semaphore(8)
 
 
 def pick_latest_order(orders, judgments):
@@ -156,12 +157,13 @@ def process_single_case(session, case_key, status_url, cases_db, assistants_db, 
 
     has_pdf = os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0
     extracted_text = scu.extract_pdf_text(pdf_path) if has_pdf else ''
-    analysis = scu.analyze_order_with_gemini(
-        extracted_text,
-        ord_dt,
-        api_key=api_key,
-        pdf_path=pdf_path if has_pdf else None,
-    )
+    with GEMINI_SEMAPHORE:
+        analysis = scu.analyze_order_with_gemini(
+            extracted_text,
+            ord_dt,
+            api_key=api_key,
+            pdf_path=pdf_path if has_pdf else None,
+        )
 
     return {
         **base_row,
