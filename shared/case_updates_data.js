@@ -6,18 +6,45 @@
 
 const CASE_UPDATES_META = {
   "baseline_epoch": "2026-12-01T11:50:00+05:30",
-  "last_updated_at": "2026-12-04T12:40:23.504323+05:30",
-  "last_updated_ist": "04 Dec 2026, 12:40 PM IST",
+  "last_updated_at": "2026-12-04T14:45:34.098581+05:30",
+  "last_updated_ist": "04 Dec 2026, 02:45 PM IST",
   "cases_scanned": 5777,
   "total_cases": 5777,
   "snapshots_count": 5777,
-  "new_updates_added": 6,
-  "total_updates": 53,
-  "duration_seconds": 613.1,
+  "new_updates_added": 1,
+  "total_updates": 54,
+  "duration_seconds": 662.0,
   "status": "completed"
 };
 
 const CASE_UPDATES_DATA = [
+  {
+    "id": "upd_fa870_1979_ord77_2026-12-01",
+    "case_type": "First Appeal",
+    "case_code": "FA",
+    "case_no": "870",
+    "case_year": "1979",
+    "case_key": "FA/870/1979",
+    "dealing_assistant": "Shreya Suman",
+    "appellant": "RAMJATAN PD.@ RAMJATAN SINGHandO",
+    "respondent": "RAMANUJ PD. @ RAM KIRIT PD.andOR",
+    "update_type": "order",
+    "title": "New Court Order Passed (Order No. 77)",
+    "order_number": "77",
+    "order_date": "2026-12-01",
+    "coram": "HONOURABLE MR. JUSTICE KHATIM REZA",
+    "detected_at": "2026-12-04T14:34:49.384901+05:30",
+    "status": "new",
+    "order_url": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMDAwNjIzMTk3OQ==-mySCRMwhnik=",
+    "pdf_filename": "FA_870_1979_Order_77_2026-12-01.pdf",
+    "gemini_summary": "Interlocutory Application No. 06 of 2024 This interlocutory application has been filed under Order 22 Rule 3 of the Code of Civil Procedure for substituting the name of the heirs and legal representatives of deceased appellant no.1, namely Ram Jatan Prasad @ Ramjatan Singh, who died on 17.05.2024 leaving behind his heirs and legal representatives whose details are mentioned in paragraph no.2 of the Interlocutory appl",
+    "has_directions": false,
+    "directions": "",
+    "deadline_date": "",
+    "ai_engine": "Legal Rule Analyzer",
+    "action_required": "Review",
+    "details": "Order No: 77, Date: 2026-12-01, Case: FA/870/1979"
+  },
   {
     "id": "upd_fa169_1978_ord58_2026-12-03",
     "case_type": "First Appeal",
