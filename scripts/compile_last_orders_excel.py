@@ -15,7 +15,7 @@ import json
 import time
 import tempfile
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
 
@@ -231,21 +231,81 @@ def run_scan_shard(args):
     print(f"Shard {args.shard_index} wrote {len(rows)} rows to {args.shard_out} in {round(time.time() - t0, 1)}s (errors={errors})")
 
 
+def classify_deadline(deadline_str, today_str, next_30_str):
+    """Return ('passed'|'next30'|'future'|'none') for YYYY-MM-DD deadline."""
+    dl = str(deadline_str or '').strip()
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', dl):
+        return 'none'
+    if dl < today_str:
+        return 'passed'
+    if dl <= next_30_str:
+        return 'next30'
+    return 'future'
+
+
+def sanitize_sheet_title(name, used_titles):
+    """Sanitize Excel worksheet title to <= 31 chars with unique case-insensitive name."""
+    cleaned = re.sub(r'[\\/*?:\[\]]', ' ', str(name or 'Unassigned')).strip() or 'Unassigned'
+    base = cleaned[:31]
+    cand = base
+    suffix = 2
+    while cand.lower() in used_titles:
+        tag = f" ({suffix})"
+        cand = f"{cleaned[:31 - len(tag)]}{tag}"
+        suffix += 1
+    used_titles.add(cand.lower())
+    return cand
+
+
+def sort_key_urgency(r, today_str, next_30_str):
+    """Sort Next-30-Day Red deadlines first, then Yellow Passed (newest first), then Future/Directions."""
+    dl = str(r.get('deadline_date') or '').strip()
+    kind = classify_deadline(dl, today_str, next_30_str)
+    if kind == 'next30':
+        # Earliest upcoming deadline first
+        return (0, dl, str(r.get('order_date') or ''), str(r.get('case_key') or ''))
+    if kind == 'passed':
+        # Invert YYYYMMDD so most recent passed deadlines appear before historical 2008 ones
+        ymd_int = int(dl.replace('-', ''))
+        return (1, f"{99999999 - ymd_int:08d}", str(r.get('case_key') or ''))
+    if kind == 'future':
+        return (2, dl, str(r.get('order_date') or ''), str(r.get('case_key') or ''))
+    has_dir = bool(r.get('has_directions') or str(r.get('directions') or '').strip())
+    if has_dir:
+        return (3, str(r.get('order_date') or ''), str(r.get('case_key') or ''))
+    if r.get('order_type') in ('Order', 'Judgment'):
+        return (4, str(r.get('order_date') or ''), str(r.get('case_key') or ''))
+    return (5, '', str(r.get('case_key') or ''))
+
+
 def write_excel_workbook(rows, output_path):
-    """Build highlighted 3-sheet .xlsx workbook sorted with deadlines first."""
+    """Build highlighted workbook with Summary, Master sheets, and per-DA sheets."""
+    assistants_db = scu.load_assistants_db()
+    for r in rows:
+        ck = str(r.get('case_key') or '')
+        m = re.match(r'^(?:FA|MA|SA|CA)/(\d+)/(\d+)$', ck)
+        cno, cyr = (m.group(1), m.group(2)) if m else ('', '')
+        resolved_da = scu.resolve_assistant_name(assistants_db, cno, cyr, ck)
+        r['dealing_assistant'] = resolved_da or r.get('dealing_assistant') or 'Unassigned'
+
+    now_ist = datetime.now(scu.IST)
+    today_str = now_ist.strftime('%Y-%m-%d')
+    next_30_str = (now_ist + timedelta(days=30)).strftime('%Y-%m-%d')
+
     wb = openpyxl.Workbook()
     ws_summary = wb.active
     ws_summary.title = 'Summary'
     ws_deadlines = wb.create_sheet('Deadlines & Directions')
     ws_all = wb.create_sheet('All Cases (Last Order)')
+    used_titles = {'summary', 'deadlines & directions', 'all cases (last order)'}
 
     headers = [
         'Sl. No.', 'Case Number', 'Dealing Assistant', 'Appellant', 'Respondent',
         'Order Type', 'Last Order No.', 'Last Order Date', 'Bench / Coram',
-        'Has Directions', 'Court Directions', 'Compliance Deadline',
+        'Has Directions', 'Court Directions', 'Compliance Deadline', 'Deadline Status',
         'Order Summary', 'Analyzer', 'Case Status URL'
     ]
-    col_widths = [8, 16, 22, 26, 26, 14, 15, 14, 28, 15, 46, 18, 54, 22, 40]
+    col_widths = [8, 16, 22, 26, 26, 14, 14, 14, 26, 14, 44, 17, 20, 50, 20, 44]
 
     thin_side = Side(border_style='thin', color='CBD5E1')
     cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
@@ -253,14 +313,21 @@ def write_excel_workbook(rows, output_path):
     header_fill = PatternFill(start_color='1E3A8A', end_color='1E3A8A', fill_type='solid')
     header_font = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
 
-    deadline_fill = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
-    deadline_font = Font(name='Calibri', size=10, bold=True, color='991B1B')
+    # User-specified highlighting:
+    # - Passed deadlines (< today) -> YELLOW (#FEF08A)
+    # - Next 30 days deadlines (today .. today+30d) -> RED (#FECACA)
+    passed_fill = PatternFill(start_color='FEF08A', end_color='FEF08A', fill_type='solid')
+    passed_font = Font(name='Calibri', size=10, bold=True, color='854D0E')
 
-    direction_fill = PatternFill(start_color='FEF3C7', end_color='FEF3C7', fill_type='solid')
-    direction_font = Font(name='Calibri', size=10, bold=True, color='92400E')
+    next30_fill = PatternFill(start_color='FECACA', end_color='FECACA', fill_type='solid')
+    next30_font = Font(name='Calibri', size=10, bold=True, color='991B1B')
+
+    future_fill = PatternFill(start_color='E0F2FE', end_color='E0F2FE', fill_type='solid')
+    future_font = Font(name='Calibri', size=10, bold=True, color='075985')
 
     alt_fill = PatternFill(start_color='F8FAFC', end_color='F8FAFC', fill_type='solid')
     normal_font = Font(name='Calibri', size=10, color='0F172A')
+    link_font = Font(name='Calibri', size=10, color='1D4ED8', underline='single')
 
     def populate_sheet(ws, sheet_rows):
         ws.append(headers)
@@ -274,9 +341,20 @@ def write_excel_workbook(rows, output_path):
             ws.column_dimensions[get_column_letter(c_idx)].width = col_widths[c_idx - 1]
         ws.freeze_panes = 'A2'
 
+        url_col = len(headers)
         for r_idx, item in enumerate(sheet_rows, start=2):
-            has_deadline = bool(str(item.get('deadline_date') or '').strip())
+            dl_str = str(item.get('deadline_date') or '').strip()
+            dl_kind = classify_deadline(dl_str, today_str, next_30_str)
             has_dir = bool(item.get('has_directions') or str(item.get('directions') or '').strip())
+
+            dl_label = (
+                'ALREADY PASSED' if dl_kind == 'passed'
+                else ('DUE IN NEXT 30 DAYS' if dl_kind == 'next30'
+                else ('FUTURE (>30 DAYS)' if dl_kind == 'future'
+                else ('DIRECTION ONLY' if has_dir else '')))
+            )
+            status_url = str(item.get('status_url') or '').strip()
+
             ws.append([
                 r_idx - 1,
                 item.get('case_key', ''),
@@ -289,59 +367,92 @@ def write_excel_workbook(rows, output_path):
                 item.get('coram', ''),
                 'YES' if has_dir else 'NO',
                 item.get('directions', ''),
-                item.get('deadline_date', ''),
+                dl_str,
+                dl_label,
                 item.get('summary', ''),
                 item.get('analyzer', ''),
-                item.get('status_url', ''),
+                status_url,
             ])
-            row_fill = deadline_fill if has_deadline else (direction_fill if has_dir else (alt_fill if r_idx % 2 == 0 else None))
-            emph_font = deadline_font if has_deadline else (direction_font if has_dir else normal_font)
+
+            if dl_kind == 'passed':
+                row_fill, emph_font = passed_fill, passed_font
+            elif dl_kind == 'next30':
+                row_fill, emph_font = next30_fill, next30_font
+            elif dl_kind == 'future':
+                row_fill, emph_font = future_fill, future_font
+            else:
+                row_fill = alt_fill if r_idx % 2 == 0 else None
+                emph_font = normal_font
+
             for c_idx in range(1, len(headers) + 1):
                 c = ws.cell(row=r_idx, column=c_idx)
                 c.border = cell_border
                 if row_fill is not None:
                     c.fill = row_fill
-                c.font = emph_font if c_idx in (2, 10, 11, 12) else normal_font
+                if c_idx == url_col and status_url.startswith('http'):
+                    c.hyperlink = status_url
+                    c.font = link_font
+                elif c_idx in (2, 10, 12, 13):
+                    c.font = emph_font
+                else:
+                    c.font = normal_font
                 c.alignment = Alignment(vertical='top', wrap_text=True)
 
         ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(1, len(sheet_rows) + 1)}"
 
-    sorted_all = sorted(
-        rows,
-        key=lambda r: (
-            0 if str(r.get('deadline_date') or '').strip() else (1 if (r.get('has_directions') or str(r.get('directions') or '').strip()) else (2 if r.get('order_type') in ('Order', 'Judgment') else 3)),
-            str(r.get('deadline_date') or '9999-99-99'),
-            str(r.get('order_date') or ''),
-            str(r.get('case_key') or ''),
-        )
-    )
+    sorted_all = sorted(rows, key=lambda r: sort_key_urgency(r, today_str, next_30_str))
     action_rows = [
         r for r in sorted_all
-        if str(r.get('deadline_date') or '').strip() or r.get('has_directions') or str(r.get('directions') or '').strip()
+        if classify_deadline(r.get('deadline_date'), today_str, next_30_str) != 'none'
+        or r.get('has_directions')
+        or str(r.get('directions') or '').strip()
     ]
 
     populate_sheet(ws_deadlines, action_rows)
     populate_sheet(ws_all, sorted_all)
 
+    # Group by Dealing Assistant & create a dedicated sheet per DA
+    by_da = {}
+    for r in sorted_all:
+        da = r.get('dealing_assistant') or 'Unassigned'
+        by_da.setdefault(da, []).append(r)
+
+    da_names = sorted([k for k in by_da if k != 'Unassigned']) + (['Unassigned'] if 'Unassigned' in by_da else [])
+    da_sheet_stats = []
+    for da in da_names:
+        da_rows = by_da[da]
+        sheet_title = sanitize_sheet_title(da, used_titles)
+        ws_da = wb.create_sheet(sheet_title)
+        populate_sheet(ws_da, da_rows)
+
+        da_passed = sum(1 for r in da_rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'passed')
+        da_next30 = sum(1 for r in da_rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'next30')
+        da_future = sum(1 for r in da_rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'future')
+        da_orders = sum(1 for r in da_rows if r.get('order_type') in ('Order', 'Judgment'))
+        da_sheet_stats.append((da, sheet_title, len(da_rows), da_orders, da_passed, da_next30, da_future))
+
     with_orders = sum(1 for r in rows if r.get('order_type') in ('Order', 'Judgment'))
-    with_deadlines = sum(1 for r in rows if str(r.get('deadline_date') or '').strip())
-    scanned_pdfs = sum(1 for r in rows if r.get('analyzer') == 'PDF Reader')
+    passed_count = sum(1 for r in rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'passed')
+    next30_count = sum(1 for r in rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'next30')
+    future_count = sum(1 for r in rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'future')
     fetch_errors = sum(1 for r in rows if r.get('order_type') == 'Fetch Error')
 
     summary_rows = [
-        ('Patna High Court — All Cases Last-Order & Deadlines Report', 'Value', 'Notes'),
-        ('Generated On (IST)', datetime.now(scu.IST).strftime('%d %b %Y, %I:%M %p IST'), 'Fast Sharded Compiler (Legal Rule Analyzer)'),
-        ('Total Cases Compiled', len(rows), 'All mapped database cases'),
+        ('Patna High Court — Last Order & Deadlines Workbook (By Dealing Assistant)', 'Value', 'Notes / Legend'),
+        ('Generated On (IST)', now_ist.strftime('%d %b %Y, %I:%M %p IST'), f'Reference Date: {today_str} | Next 30 Days through {next_30_str}'),
+        ('Total Cases Compiled', len(rows), 'All mapped database cases (every Case Status URL is hyperlinked)'),
+        ('Dealing Assistant Sheets Created', len(da_sheet_stats), 'Separate worksheet for every Dealing Assistant (plus Unassigned if any)'),
         ('Cases With Orders / Judgments', with_orders, 'Latest order or judgment extracted per case'),
         ('Cases Without Uploaded Orders', sum(1 for r in rows if r.get('order_type') == 'No Order Found'), 'No order/judgment listed on Patna HC status page'),
-        ('Fetch Errors', fetch_errors, 'Transient timeout/HTTP errors (if any)'),
-        ('Scanned PDFs (Image-Only)', scanned_pdfs, 'Order PDF contained image scans without selectable text'),
-        ('Cases Highlighted With Directions', len(action_rows), 'Soft Amber (#FEF3C7) — see Deadlines & Directions sheet'),
-        ('Cases Highlighted With Deadlines', with_deadlines, 'Soft Red (#FEE2E2) — sorted at top of sheets'),
+        ('Fetch Errors', fetch_errors, 'Transient Patna HC timeout/HTTP errors during crawl'),
+        ('Passed Deadlines (< ' + today_str + ')', passed_count, 'Highlighted in YELLOW (#FEF08A)'),
+        ('Deadlines in Next 30 Days (' + today_str + ' .. ' + next_30_str + ')', next30_count, 'Highlighted in RED (#FECACA)'),
+        ('Future Deadlines (> ' + next_30_str + ')', future_count, 'Highlighted in Light Blue (#E0F2FE)'),
+        ('Total Action Rows (Directions / Deadlines)', len(action_rows), 'Listed in Deadlines & Directions sheet'),
     ]
-    ws_summary.column_dimensions['A'].width = 40
-    ws_summary.column_dimensions['B'].width = 24
-    ws_summary.column_dimensions['C'].width = 52
+    ws_summary.column_dimensions['A'].width = 44
+    ws_summary.column_dimensions['B'].width = 20
+    ws_summary.column_dimensions['C'].width = 56
     for idx, srow in enumerate(summary_rows, start=1):
         ws_summary.append(list(srow))
         for c_idx in range(1, 4):
@@ -351,11 +462,50 @@ def write_excel_workbook(rows, output_path):
                 cell.fill = header_fill
                 cell.font = header_font
             elif idx == 8:
-                cell.fill = direction_fill
-                cell.font = direction_font
+                cell.fill = passed_fill
+                cell.font = passed_font
             elif idx == 9:
-                cell.fill = deadline_fill
-                cell.font = deadline_font
+                cell.fill = next30_fill
+                cell.font = next30_font
+            elif idx == 10:
+                cell.fill = future_fill
+                cell.font = future_font
+            else:
+                cell.font = normal_font
+
+    # Append Per-Dealing-Assistant breakdown table with clickable sheet links
+    start_da_row = len(summary_rows) + 3
+    da_headers = ['Dealing Assistant (Click to Open Sheet)', 'Total Cases', 'With Orders', 'Passed Deadlines (Yellow)', 'Next 30 Days (Red)', 'Future (>30d)', 'No Order']
+    for c_idx in range(1, len(da_headers) + 1):
+        col_let = get_column_letter(c_idx)
+        c = ws_summary.cell(row=start_da_row, column=c_idx, value=da_headers[c_idx - 1])
+        c.fill = header_fill
+        c.font = header_font
+        c.border = cell_border
+        if c_idx >= 4 and ws_summary.column_dimensions[col_let].width is None:
+            ws_summary.column_dimensions[col_let].width = 22
+    ws_summary.column_dimensions['D'].width = 24
+    ws_summary.column_dimensions['E'].width = 22
+    ws_summary.column_dimensions['F'].width = 16
+    ws_summary.column_dimensions['G'].width = 14
+
+    for offset, (da_name, sheet_title, tot, w_ord, n_pass, n_30, n_fut) in enumerate(da_sheet_stats, start=1):
+        r_num = start_da_row + offset
+        no_ord = tot - w_ord
+        vals = [da_name, tot, w_ord, n_pass, n_30, n_fut, no_ord]
+        for c_idx, val in enumerate(vals, start=1):
+            cell = ws_summary.cell(row=r_num, column=c_idx, value=val)
+            cell.border = cell_border
+            if c_idx == 1:
+                safe_t = sheet_title.replace("'", "''")
+                cell.hyperlink = f"#'{safe_t}'!A1"
+                cell.font = link_font
+            elif c_idx == 4 and n_pass > 0:
+                cell.fill = passed_fill
+                cell.font = passed_font
+            elif c_idx == 5 and n_30 > 0:
+                cell.fill = next30_fill
+                cell.font = next30_font
             else:
                 cell.font = normal_font
 
@@ -365,8 +515,10 @@ def write_excel_workbook(rows, output_path):
         'total': len(rows),
         'with_orders': with_orders,
         'with_directions': len(action_rows),
-        'with_deadlines': with_deadlines,
-        'scanned_pdfs': scanned_pdfs,
+        'passed_deadlines': passed_count,
+        'next30_deadlines': next30_count,
+        'future_deadlines': future_count,
+        'da_sheets': len(da_sheet_stats),
         'errors': fetch_errors,
     }
 
@@ -389,6 +541,47 @@ def merge_shards_to_excel(args):
     print(f"MERGED_EXCEL_OK: {args.output} | stats={stats}")
 
 
+def rebuild_from_excel(args):
+    wb = openpyxl.load_workbook(args.input, read_only=True)
+    ws = wb['All Cases (Last Order)']
+    raw_rows = list(ws.iter_rows(values_only=True))
+    wb.close()
+    if not raw_rows:
+        raise RuntimeError("No rows in input workbook")
+    hdr = [str(h or '').strip() for h in raw_rows[0]]
+    col_map = {name: i for i, name in enumerate(hdr)}
+
+    def get_col(row, name):
+        idx = col_map.get(name)
+        return row[idx] if (idx is not None and idx < len(row) and row[idx] is not None) else ''
+
+    parsed_rows = []
+    for r in raw_rows[1:]:
+        ck = str(get_col(r, 'Case Number')).strip()
+        if not ck:
+            continue
+        directions_val = str(get_col(r, 'Court Directions')).strip()
+        has_dir_val = str(get_col(r, 'Has Directions')).strip().upper() == 'YES' or bool(directions_val)
+        parsed_rows.append({
+            'case_key': ck,
+            'dealing_assistant': str(get_col(r, 'Dealing Assistant')).strip(),
+            'appellant': str(get_col(r, 'Appellant')).strip(),
+            'respondent': str(get_col(r, 'Respondent')).strip(),
+            'order_type': str(get_col(r, 'Order Type')).strip(),
+            'order_no': str(get_col(r, 'Last Order No.')).strip(),
+            'order_date': str(get_col(r, 'Last Order Date')).strip(),
+            'coram': str(get_col(r, 'Bench / Coram')).strip(),
+            'has_directions': has_dir_val,
+            'directions': directions_val,
+            'deadline_date': str(get_col(r, 'Compliance Deadline')).strip(),
+            'summary': str(get_col(r, 'Order Summary')).strip(),
+            'analyzer': str(get_col(r, 'Analyzer')).strip(),
+            'status_url': str(get_col(r, 'Case Status URL')).strip(),
+        })
+    stats = write_excel_workbook(parsed_rows, args.output)
+    print(f"REBUILT_EXCEL_OK: {args.output} | stats={stats}")
+
+
 def main():
     parser = argparse.ArgumentParser(description='Fast Sharded Patna HC Last-Order Excel Compiler')
     sub = parser.add_subparsers(dest='cmd', required=True)
@@ -404,11 +597,17 @@ def main():
     p_merge.add_argument('--output', type=str, required=True)
     p_merge.add_argument('inputs', nargs='+')
 
+    p_rebuild = sub.add_parser('rebuild', help='Rebuild styled per-DA Excel from an existing All Cases workbook')
+    p_rebuild.add_argument('--input', type=str, required=True)
+    p_rebuild.add_argument('--output', type=str, required=True)
+
     args = parser.parse_args()
     if args.cmd == 'scan':
         run_scan_shard(args)
-    else:
+    elif args.cmd == 'merge':
         merge_shards_to_excel(args)
+    else:
+        rebuild_from_excel(args)
 
 
 if __name__ == '__main__':
