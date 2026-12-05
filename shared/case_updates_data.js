@@ -7,17 +7,17 @@
 const CASE_UPDATES_META = {
   "baseline_epoch": "2026-12-05T11:40:00+05:30",
   "baseline_mode": "rolling",
-  "rolling_baseline_at": "2026-12-05T11:40:50.865022+05:30",
+  "rolling_baseline_at": "2026-12-05T11:51:56.852222+05:30",
   "min_date": "2026-12-05",
-  "last_updated_at": "",
-  "last_updated_ist": "Recapturing baseline snapshots…",
-  "cases_scanned": 0,
+  "last_updated_at": "2026-12-05T11:51:56.852222+05:30",
+  "last_updated_ist": "05 Dec 2026, 11:51 AM IST",
+  "cases_scanned": 5777,
   "total_cases": 5777,
-  "snapshots_count": 0,
+  "snapshots_count": 5777,
   "new_updates_added": 0,
   "total_updates": 0,
-  "duration_seconds": 0,
-  "status": "reset"
+  "duration_seconds": 619.7,
+  "status": "completed"
 };
 
 const CASE_UPDATES_DATA = [];
