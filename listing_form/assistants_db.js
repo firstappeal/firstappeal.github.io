@@ -5704,5 +5704,9 @@ const ASSISTANTS_DB =
   "223/2026": "Dhananjay Kumar Singh",
   "224/2026": "Dhananjay Kumar Singh",
   "225/2026": "Dhananjay Kumar Singh",
-  "226/2026": "Dhananjay Kumar Singh"
+  "226/2026": "Dhananjay Kumar Singh",
+  "227/2026": "Dhananjay Kumar Singh",
+  "228/2026": "Dhananjay Kumar Singh",
+  "229/2026": "Dhananjay Kumar Singh",
+  "230/2026": "Dhananjay Kumar Singh"
 };
