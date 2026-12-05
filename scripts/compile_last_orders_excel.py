@@ -294,6 +294,7 @@ def process_case(session, case_key, status_url, cases_db, assistants_db, snapsho
         'summary': scu.clean_ws(analysis.get('gemini_summary', '')),
         'analyzer': analysis.get('ai_engine') or ('Legal Rule Analyzer' if has_pdf else 'PDF Unavailable'),
         'status_url': base['status_url'],
+        'order_text': scu.prepare_order_body(extracted_text)[:2800] if extracted_text else '',
     }
 
 
@@ -653,6 +654,203 @@ def write_excel_workbook(rows, output_path):
     }
 
 
+_BATCH_GEMINI_MODELS = [
+    'gemini-3.5-flash',
+    'gemini-3.6-flash',
+    'gemini-3.1-flash-lite',
+    'gemini-3.5-flash-lite',
+    'gemini-4-hydrogen',
+]
+
+
+def _extract_retry_seconds(resp):
+    """Extract RetryInfo seconds from a 429 Gemini API error body if present."""
+    try:
+        data = resp.json()
+        for d in (data.get('error', {}).get('details') or []):
+            rd = str(d.get('retryDelay') or '')
+            m = re.match(r'^(\d+(?:\.\d+)?)s$', rd.strip())
+            if m:
+                return float(m.group(1))
+    except Exception:
+        pass
+    return 30.0
+
+
+def _clamp_deadline(dl_str, order_date_str):
+    s = str(dl_str or '').strip()
+    if s.lower() in ('none', 'null', 'n/a'):
+        return ''
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', s):
+        return ''
+    if order_date_str and re.match(r'^\d{4}-\d{2}-\d{2}$', str(order_date_str)) and s < str(order_date_str):
+        return ''
+    return s
+
+
+def batch_analyze_rows_with_gemini(rows, api_key, batch_size=15, workers=2):
+    """Run multi-order batched Gemini analysis across all eligible rows cleanly without bursts."""
+    if not api_key:
+        return 0
+    targets = [
+        r for r in rows
+        if r.get('order_type') in ('Order', 'Judgment')
+        and len(re.sub(r'\s+', '', str(r.get('order_text') or ''))) >= 80
+        and not str(r.get('analyzer') or '').startswith('Gemini')
+    ]
+    if not targets:
+        return 0
+
+    chunks = [targets[i:i + batch_size] for i in range(0, len(targets), batch_size)]
+    print(f"Batch Gemini: analyzing {len(targets)} orders across {len(chunks)} batches (batch_size={batch_size}, workers={workers})")
+
+    lock = threading.Lock()
+    cooldowns = {}
+    exhausted = set()
+    strip_thinking = set()
+    upgraded = 0
+    t0 = time.time()
+
+    def pick_model_or_wait():
+        while True:
+            now = time.time()
+            with lock:
+                available = [
+                    m for m in _BATCH_GEMINI_MODELS
+                    if m not in exhausted and cooldowns.get(m, 0) <= now
+                ]
+                if available:
+                    return available[0]
+                waiting = [
+                    cooldowns[m] - now for m in _BATCH_GEMINI_MODELS
+                    if m not in exhausted and m in cooldowns
+                ]
+                if not waiting:
+                    return None
+                soonest = min(waiting)
+            if soonest > 90:
+                return None
+            time.sleep(max(0.5, min(soonest + 0.5, 65.0)))
+
+    def process_chunk(chunk_idx, chunk):
+        payload_items = [
+            {
+                'id': r['case_key'],
+                'order_date': str(r.get('order_date') or ''),
+                'text': str(r.get('order_text') or '')[:2400],
+            }
+            for r in chunk
+        ]
+        prompt = (
+            "You are a senior legal clerk at the Patna High Court extracting court directions and compliance deadlines.\n"
+            "Analyze EVERY order in the input JSON array independently and return a JSON array of objects preserving exact `id`.\n"
+            "Rules:\n"
+            "- Preserve the exact `id` string for every item.\n"
+            "- Never output `deadline_date` earlier than `order_date` (ignore historical reference dates).\n"
+            "- Compute exact `deadline_date` (YYYY-MM-DD) from `order_date` when a duration ('within two weeks', 'four weeks time', '15 days', 'one month', 'six weeks', '10 days') or future hearing/returnable date >= order_date is given; else null.\n"
+            "- Set `has_directions` true if there is ANY compliance step, filing, defect removal, deficit fee deposit, notice, LCR call, trace report, stay direction, or fixed future listing date; false only if purely dismissed/disposed with no pending action.\n"
+            "- Output empty string \"\" (never null) for string fields (`coram`, `directions`, `summary`).\n\n"
+            "Schema: [{\"id\":\"...\",\"coram\":\"...\",\"has_directions\":true,\"directions\":\"...\",\"deadline_date\":\"YYYY-MM-DD or null\",\"summary\":\"1-2 sentence summary\"}]\n\n"
+            f"Input:\n{json.dumps(payload_items, ensure_ascii=False)}"
+        )
+
+        row_by_id = {r['case_key']: r for r in chunk}
+        sess = requests.Session()
+        headers = {'Content-Type': 'application/json', 'x-goog-api-key': api_key}
+
+        for _ in range(len(_BATCH_GEMINI_MODELS) + 3):
+            model_name = pick_model_or_wait()
+            if model_name is None:
+                return 0
+            gen_cfg = {'responseMimeType': 'application/json'}
+            if model_name not in strip_thinking:
+                gen_cfg['thinkingConfig'] = {'thinkingBudget': 0}
+
+            try:
+                endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                resp = sess.post(
+                    endpoint,
+                    headers=headers,
+                    json={'contents': [{'parts': [{'text': prompt}]}], 'generationConfig': gen_cfg},
+                    timeout=55,
+                )
+                if resp.status_code == 400 and 'thinking' in resp.text.lower() and model_name not in strip_thinking:
+                    with lock:
+                        strip_thinking.add(model_name)
+                    continue
+                if resp.status_code in (429, 503):
+                    retry_s = _extract_retry_seconds(resp) if resp.status_code == 429 else 15.0
+                    with lock:
+                        if retry_s > 180 and resp.status_code == 429:
+                            exhausted.add(model_name)
+                        else:
+                            cooldowns[model_name] = time.time() + min(max(retry_s, 10.0), 70.0)
+                    continue
+                if resp.status_code == 404:
+                    with lock:
+                        exhausted.add(model_name)
+                    continue
+                if resp.status_code != 200:
+                    with lock:
+                        cooldowns[model_name] = time.time() + 15.0
+                    continue
+
+                data = resp.json()
+                cands = data.get('candidates') or []
+                if not cands:
+                    continue
+                parts = cands[0].get('content', {}).get('parts', [])
+                raw_txt = "".join(p.get('text', '') for p in parts if not p.get('thought') and p.get('text')).strip()
+                if raw_txt.startswith('```'):
+                    raw_txt = re.sub(r'^```(?:json)?\s*', '', raw_txt)
+                    raw_txt = re.sub(r'\s*```$', '', raw_txt)
+                arr = json.loads(raw_txt)
+                if not isinstance(arr, list):
+                    continue
+
+                local_up = 0
+                for idx_res, item in enumerate(arr):
+                    if not isinstance(item, dict):
+                        continue
+                    rid = str(item.get('id') or '')
+                    target_row = row_by_id.get(rid)
+                    if target_row is None and idx_res < len(chunk):
+                        target_row = chunk[idx_res]
+                    if target_row is None:
+                        continue
+                    ord_dt = str(target_row.get('order_date') or '')
+                    dl_clean = _clamp_deadline(item.get('deadline_date'), ord_dt)
+                    dirs_clean = scu.clean_ws(item.get('directions') or '')
+                    has_dirs = bool(item.get('has_directions', False) or dirs_clean or dl_clean)
+                    summ = scu.clean_ws(item.get('summary') or '')
+                    cor = scu.clean_ws(item.get('coram') or '')
+
+                    target_row['has_directions'] = has_dirs
+                    target_row['directions'] = dirs_clean
+                    target_row['deadline_date'] = dl_clean
+                    if summ:
+                        target_row['summary'] = summ
+                    if cor:
+                        target_row['coram'] = cor
+                    target_row['analyzer'] = f"Gemini AI ({model_name})"
+                    local_up += 1
+                return local_up
+            except Exception:
+                with lock:
+                    cooldowns[model_name] = time.time() + 5.0
+                continue
+        return 0
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futs = {pool.submit(process_chunk, idx, ch): idx for idx, ch in enumerate(chunks)}
+        for done, fut in enumerate(as_completed(futs), start=1):
+            upgraded += fut.result()
+            if done % 10 == 0 or done == len(chunks):
+                print(f"  Batch Gemini progress: [{done}/{len(chunks)}] upgraded={upgraded}/{len(targets)} elapsed={round(time.time()-t0,1)}s exhausted={sorted(exhausted)}")
+
+    return upgraded
+
+
 def merge_shards_to_excel(args):
     rows = []
     for path in args.inputs:
@@ -667,6 +865,18 @@ def merge_shards_to_excel(args):
         if ck:
             seen[ck] = r
     merged_rows = list(seen.values())
+    api_key = (os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY') or '').strip()
+    if getattr(args, 'batch_gemini', False) and api_key:
+        batch_analyze_rows_with_gemini(
+            merged_rows,
+            api_key=api_key,
+            batch_size=getattr(args, 'batch_size', 15),
+            workers=getattr(args, 'workers', 2),
+        )
+    # Clamp any historical rule deadlines < order_date
+    for r in merged_rows:
+        r['deadline_date'] = _clamp_deadline(r.get('deadline_date'), r.get('order_date'))
+        r.pop('order_text', None)
     stats = write_excel_workbook(merged_rows, args.output)
     print(f"MERGED_EXCEL_OK: {args.output} | stats={stats}")
 
@@ -726,6 +936,9 @@ def main():
 
     p_merge = sub.add_parser('merge', help='Merge shard JSON files into one styled .xlsx')
     p_merge.add_argument('--output', type=str, required=True)
+    p_merge.add_argument('--batch-gemini', action='store_true', help='Run paced batched Gemini analysis over extracted order texts')
+    p_merge.add_argument('--batch-size', type=int, default=15)
+    p_merge.add_argument('--workers', type=int, default=2)
     p_merge.add_argument('inputs', nargs='+')
 
     p_rebuild = sub.add_parser('rebuild', help='Rebuild styled per-DA Excel from an existing All Cases workbook')

@@ -891,7 +891,7 @@ def rule_based_order_analyzer(text, order_date_str=""):
     if m_list:
         raw_dt = m_list.group(1)
         parsed_dt = parse_date_dmy(raw_dt)
-        if re.match(r'^\d{4}-\d{2}-\d{2}$', parsed_dt):
+        if re.match(r'^\d{4}-\d{2}-\d{2}$', parsed_dt) and (not order_date_str or parsed_dt >= order_date_str):
             has_directions = True
             deadline_date = parsed_dt
             directions_list.append(f"List / take up the case on {raw_dt}.")

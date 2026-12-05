@@ -35,10 +35,8 @@ jobs:
           pip install --quiet requests lxml beautifulsoup4 PyMuPDF openpyxl urllib3
 
       - name: Scan Shard ${{ matrix.shard }}
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/compile_last_orders_excel.py scan --shards 8 --shard-index ${{ matrix.shard }} --workers 16 --use-gemini --limit "${{ github.event.inputs.limit || '0' }}" --shard-out /tmp/shard_${{ matrix.shard }}.json
+          python -u scripts/compile_last_orders_excel.py scan --shards 8 --shard-index ${{ matrix.shard }} --workers 24 --limit "${{ github.event.inputs.limit || '0' }}" --shard-out /tmp/shard_${{ matrix.shard }}.json
 
       - name: Upload Shard JSON
         uses: actions/upload-artifact@v4
@@ -50,7 +48,7 @@ jobs:
   merge-excel:
     needs: scan-shards
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 90
 
     steps:
       - name: Checkout Repository
@@ -72,9 +70,11 @@ jobs:
           path: /tmp/shards
           merge-multiple: true
 
-      - name: Build Highlighted Excel Workbook
+      - name: Analyze Orders via Batched Gemini & Build Highlighted Excel
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/compile_last_orders_excel.py merge --output exports/Patna_HC_All_Cases_Last_Orders.xlsx /tmp/shards/shard_*.json
+          python -u scripts/compile_last_orders_excel.py merge --batch-gemini --batch-size 15 --workers 2 --output exports/Patna_HC_All_Cases_Last_Orders.xlsx /tmp/shards/shard_*.json
 
       - name: Upload Highlighted Excel Workbook
         uses: actions/upload-artifact@v4
