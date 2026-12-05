@@ -32,7 +32,7 @@
       </div>
 
       <div class="nav-actions">
-        <span class="live-sync-indicator" id="liveSyncStatus" title="Automated GitHub Actions schedule: 08:00, 15:00 &amp; 22:30 IST">
+        <span class="live-sync-indicator" id="liveSyncStatus" title="Automated GitHub Actions schedule: Daily at 08:00 IST (Rolling Baseline)">
           <i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Cloud Sync Active
         </span>
         <button type="button" class="btn btn-secondary" id="exportLastOrdersExcelBtn" title="Analyze the last order of all cases through Gemini AI and download highlighted Excel report">
@@ -165,7 +165,7 @@
         <div id="emptyState" class="empty-state" style="display:none;">
           <div class="empty-icon"><i class="fa-solid fa-inbox"></i></div>
           <h3>No Case Updates Detected Yet</h3>
-          <p>All mapped database cases are monitored from today's baseline run onwards. Any newly filed documents, AO filings, or court orders will appear here automatically.</p>
+          <p>All mapped database cases are monitored daily at 08:00 AM IST on a rolling baseline. Any newly filed documents, AO filings, or court orders will appear here automatically.</p>
         </div>
       </section>
     </main>
@@ -387,6 +387,6 @@
   <script>document.write('<script src="../shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script src="../shared/db.js?v=13"></script>
-  <script src="script.js?v=7"></script>
+  <script src="script.js?v=8"></script>
 </body>
 </html>

@@ -49,8 +49,8 @@ except ImportError:
     HAS_LXML = False
 
 IST = timezone(timedelta(hours=5, minutes=30))
-BASELINE_EPOCH = "2026-12-01T11:50:00+05:30"
-BASELINE_MIN_DATE = "2026-12-01"
+BASELINE_EPOCH = "2026-12-05T11:40:00+05:30"
+BASELINE_MIN_DATE = "2026-12-05"
 
 # Base Directories
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -303,6 +303,8 @@ def save_updates(updates, meta=None, min_date=BASELINE_MIN_DATE):
         now_ist = datetime.now(IST)
         meta = {
             "baseline_epoch": existing_meta.get("baseline_epoch") or BASELINE_EPOCH,
+            "baseline_mode": existing_meta.get("baseline_mode") or "rolling",
+            "rolling_baseline_at": existing_meta.get("rolling_baseline_at") or now_ist.isoformat(),
             "last_updated_at": existing_meta.get("last_updated_at") or now_ist.isoformat(),
             "last_updated_ist": existing_meta.get("last_updated_ist") or now_ist.strftime("%d %b %Y, %I:%M %p IST"),
             "cases_scanned": existing_meta.get("cases_scanned") or snap_count,
@@ -1384,7 +1386,8 @@ def main():
     parser.add_argument('--single-case', type=str, help="Specific case key to scan (e.g. FA/227/1966)")
     parser.add_argument('--limit', type=int, default=120, help="Maximum number of cases to check in this run")
     parser.add_argument('--recent-days', type=int, default=7, help="For newly snapshotted cases, only emit updates within this many days")
-    parser.add_argument('--min-date', type=str, default=BASELINE_MIN_DATE, help="For newly snapshotted cases, ignore items dated before YYYY-MM-DD")
+    parser.add_argument('--rolling-days', type=int, default=2, help="Rolling baseline lookback days for newly discovered un-snapshotted cases")
+    parser.add_argument('--min-date', type=str, default=BASELINE_MIN_DATE, help="Floor reset date YYYY-MM-DD (never emit or keep items prior to this)")
     parser.add_argument('--test-sample', type=str, help="Path to offline HTML sample file for verification")
     parser.add_argument('--api-key', type=str, help="Google Gemini API key")
     parser.add_argument('--init-snapshots', action='store_true', help="Initialize baseline snapshots without downloading PDFs or creating events")
@@ -1393,9 +1396,13 @@ def main():
     parser.add_argument('--prune-only', action='store_true', help="Only run compliance 15-day auto-pruning maintenance and exit")
     args = parser.parse_args()
 
+    now_start_ist = datetime.now(IST)
+    rolling_floor = (now_start_ist - timedelta(days=max(0, args.rolling_days))).strftime("%Y-%m-%d")
+    rolling_min_date = max(args.min_date, rolling_floor) if args.min_date else rolling_floor
+
     print("============================================================")
     print("Patna High Court Case Status & Order AI Background Monitor")
-    print(f"Parser: {'lxml (fast)' if HAS_LXML else 'html.parser'} | Min Date: {args.min_date}")
+    print(f"Parser: {'lxml (fast)' if HAS_LXML else 'html.parser'} | Rolling Min Date: {rolling_min_date} (Reset Floor: {args.min_date})")
     print("============================================================")
 
     # 1. Always run remote compliance 15-day pruning maintenance
@@ -1497,7 +1504,7 @@ def main():
                 args.api_key, assistants_db=assistants_db,
                 init_snapshots=args.init_snapshots,
                 recent_days=args.recent_days,
-                min_date=args.min_date
+                min_date=rolling_min_date
             )
             return ckey, updates, new_snap, is_initial, None
         except Exception as exc:
@@ -1543,6 +1550,9 @@ def main():
     now_ist = datetime.now(IST)
     meta = {
         "baseline_epoch": BASELINE_EPOCH,
+        "baseline_mode": "rolling",
+        "rolling_baseline_at": now_ist.isoformat(),
+        "min_date": rolling_min_date,
         "last_updated_at": now_ist.isoformat(),
         "last_updated_ist": now_ist.strftime("%d %b %Y, %I:%M %p IST"),
         "cases_scanned": success_count,

@@ -70,7 +70,7 @@
                     </div>
                     <div>
                         <h2>Case Updates &amp; Order AI Alerts</h2>
-                        <p class="reminder-subtitle" id="caseUpdatesSubtitle">Checking all database cases daily at 08:00, 15:00 &amp; 22:30 IST</p>
+                        <p class="reminder-subtitle" id="caseUpdatesSubtitle">Checking all database cases daily at 08:00 IST (Rolling Baseline)</p>
                     </div>
                 </div>
                 <div class="reminder-header-actions">
@@ -438,7 +438,7 @@
             const scannedText = meta.cases_scanned ? ` • ${meta.cases_scanned.toLocaleString('en-IN')} / ${(meta.total_cases || meta.cases_scanned).toLocaleString('en-IN')} cases checked` : '';
             subtitleEl.innerHTML = `<strong>Last Updated:</strong> ${esc(meta.last_updated_ist || meta.last_updated_at)}${esc(scannedText)}`;
           } else {
-            subtitleEl.textContent = meta.last_updated_ist || 'Awaiting today\'s first cloud scan (Scheduled 08:00, 15:00 & 22:30 IST)';
+            subtitleEl.textContent = meta.last_updated_ist || 'Awaiting today\'s first cloud scan (Scheduled daily 08:00 IST)';
           }
         }
 

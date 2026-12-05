@@ -1643,7 +1643,8 @@ Output JSON ONLY:`;
         liveSyncStatus.innerHTML = `<i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Updated: ${esc(timeLabel)}`;
       }
       if (cloudLastUpdatedText) {
-        cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> <strong>Last Cloud Scan:</strong> ${esc(timeLabel)} &bull; <strong>${esc(scannedCases)} / ${esc(totalCases)}</strong> cases checked${esc(dur)} &bull; Baseline snapshots: <strong>${esc((meta.snapshots_count || scannedCases).toLocaleString('en-IN'))}</strong>`;
+        const baselineLabel = meta.baseline_mode === 'rolling' ? 'Rolling baseline snapshots' : 'Baseline snapshots';
+        cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> <strong>Last Cloud Scan:</strong> ${esc(timeLabel)} &bull; <strong>${esc(scannedCases)} / ${esc(totalCases)}</strong> cases checked${esc(dur)} &bull; ${baselineLabel}: <strong>${esc((meta.snapshots_count || scannedCases).toLocaleString('en-IN'))}</strong> (Daily 08:00 IST)`;
       }
     } else {
       if (liveSyncStatus) {

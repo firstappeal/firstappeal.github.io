@@ -2,16 +2,19 @@ name: Daily Case Status & Order AI Monitor
 
 on:
   schedule:
-    # Runs at 08:00 IST (02:30 UTC), 15:00 IST (09:30 UTC), and 22:30 IST (17:00 UTC) every day
+    # Rolling baseline: runs once daily at 08:00 IST (02:30 UTC)
     - cron: '30 2 * * *'
-    - cron: '30 9 * * *'
-    - cron: '0 17 * * *'
   push:
     branches:
       - main
     paths:
       - '.github/triggers/run_case_updates'
   workflow_dispatch: # Allows manual triggering from GitHub Actions UI
+    inputs:
+      init_snapshots:
+        description: 'Recapture baseline snapshots only without creating update events (true/false)'
+        required: false
+        default: 'false'
 
 concurrency:
   group: case-updates-monitor
@@ -41,7 +44,11 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/scan_case_updates.py --all --workers 50 --min-date 2026-12-01
+          if [ "${{ github.event.inputs.init_snapshots || 'false' }}" = "true" ]; then
+            python -u scripts/scan_case_updates.py --all --workers 50 --init-snapshots
+          else
+            python -u scripts/scan_case_updates.py --all --workers 50 --rolling-days 2
+          fi
 
       - name: Commit & Push Case Updates & Pruned Compliances
         run: |
