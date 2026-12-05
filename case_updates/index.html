@@ -35,12 +35,6 @@
         <span class="live-sync-indicator" id="liveSyncStatus" title="Automated GitHub Actions schedule: Daily at 08:00 IST (Rolling Baseline)">
           <i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Cloud Sync Active
         </span>
-        <button type="button" class="btn btn-secondary" id="exportLastOrdersExcelBtn" title="Analyze the last order of all cases through Gemini AI and download highlighted Excel report">
-          <i class="fa-solid fa-download"></i> Last Orders Excel
-        </button>
-        <button type="button" class="btn btn-secondary" id="openApiKeyModalBtn" title="Configure Gemini AI Key">
-          <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini AI Setup
-        </button>
         <button type="button" class="btn btn-secondary" id="triggerScanBtn" title="Fetch latest remote case updates">
           <i class="fa-solid fa-arrows-rotate"></i> Refresh Updates
         </button>
@@ -292,52 +286,6 @@
     </div>
   </div>
 
-  <!-- ── GEMINI AI SETUP MODAL ──────────────────────────────── -->
-  <div class="modal-overlay" id="apiKeyModal">
-    <div class="modal-content" style="max-width: 520px;">
-      <div class="modal-header">
-        <div class="modal-title-with-icon">
-          <div class="modal-icon-badge" style="background: rgba(99, 102, 241, 0.15); color: #6366f1;">
-            <i class="fa-solid fa-wand-magic-sparkles"></i>
-          </div>
-          <div>
-            <h2>Gemini AI Configuration</h2>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
-              Powers automatic order summarization &amp; judicial deadline extraction
-            </p>
-          </div>
-        </div>
-        <button type="button" class="modal-close-btn" id="closeApiKeyModalBtn">&times;</button>
-      </div>
-
-      <div class="modal-body">
-        <div class="ai-info-box">
-          <i class="fa-solid fa-circle-info"></i>
-          <div>
-            Your Gemini API Key is used by the system to read newly issued court order and judgment PDFs, extract key directives, and calculate compliance deadlines automatically.
-          </div>
-        </div>
-
-        <div class="form-group" style="margin-top: 14px;">
-          <label for="apiKeyInput">Google Gemini API Key</label>
-          <input type="password" class="form-control" id="apiKeyInput" placeholder="AIzaSy...">
-          <div class="field-hint">Key is saved securely in your browser's local storage and used for order processing.</div>
-        </div>
-
-        <div class="api-status-box" id="apiKeyStatusBox" style="margin-top: 14px; font-size: 0.85rem; padding: 10px; border-radius: 6px; background: rgba(15,23,42,0.6); border: 1px solid var(--border-color);">
-          <span id="apiKeyStatusText"><i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> Default Rule-Based &amp; Environment API Parser Active</span>
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" id="cancelApiKeyBtn">Close</button>
-        <button type="button" class="btn btn-primary" id="saveApiKeyBtn">
-          <i class="fa-solid fa-floppy-disk"></i> Save API Key
-        </button>
-      </div>
-    </div>
-  </div>
-
   <!-- ── VIEW ORDER PDF MODAL ───────────────────────────────── -->
   <div class="modal-overlay" id="pdfViewerModal">
     <div class="modal-content" style="max-width: 900px; width: 95%; height: 90vh; display: flex; flex-direction: column;">
@@ -387,6 +335,6 @@
   <script>document.write('<script src="../shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script src="../shared/db.js?v=13"></script>
-  <script src="script.js?v=8"></script>
+  <script src="script.js?v=9"></script>
 </body>
 </html>
