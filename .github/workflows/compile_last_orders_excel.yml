@@ -35,8 +35,10 @@ jobs:
           pip install --quiet requests lxml beautifulsoup4 PyMuPDF openpyxl urllib3
 
       - name: Scan Shard ${{ matrix.shard }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -u scripts/compile_last_orders_excel.py scan --shards 8 --shard-index ${{ matrix.shard }} --workers 24 --limit "${{ github.event.inputs.limit || '0' }}" --shard-out /tmp/shard_${{ matrix.shard }}.json
+          python -u scripts/compile_last_orders_excel.py scan --shards 8 --shard-index ${{ matrix.shard }} --workers 16 --use-gemini --limit "${{ github.event.inputs.limit || '0' }}" --shard-out /tmp/shard_${{ matrix.shard }}.json
 
       - name: Upload Shard JSON
         uses: actions/upload-artifact@v4

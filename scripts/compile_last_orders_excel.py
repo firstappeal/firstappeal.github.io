@@ -13,6 +13,7 @@ import sys
 import re
 import json
 import time
+import base64
 import tempfile
 import argparse
 from datetime import datetime, timedelta
@@ -98,7 +99,128 @@ def no_order_row(base_row, note='No uploaded order or judgment listed on case st
     }
 
 
-def process_case(session, case_key, status_url, cases_db, assistants_db, snapshots, tmp_dir):
+_MODEL_LOCK = threading.Lock()
+_MODEL_COOLDOWN = {}
+_GEMINI_SEMAPHORE = threading.Semaphore(6)
+_FAST_GEMINI_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
+
+
+def fast_analyze_with_gemini(session, text, order_date_str, api_key, pdf_path=None):
+    """Gemini-first order analyzer with fast per-model cooldown failover for high-throughput shards."""
+    coram = scu.extract_coram(text)
+    if not api_key:
+        return scu.rule_based_order_analyzer(text, order_date_str)
+
+    is_scanned = (not text or len(re.sub(r'\s+', '', text)) < 80)
+    engine_prefix = 'Gemini AI'
+    parts_payload = []
+
+    if is_scanned:
+        if pdf_path and os.path.exists(pdf_path) and os.path.getsize(pdf_path) <= 4_500_000:
+            try:
+                with open(pdf_path, 'rb') as pf:
+                    b64_pdf = base64.b64encode(pf.read()).decode('ascii')
+                ocr_prompt = (
+                    f"You are a legal clerk at Patna High Court reading a scanned order PDF.\n"
+                    f"Order Date: {order_date_str or 'Unknown'}\n\n"
+                    "Extract exact court directions and compliance deadline as JSON ONLY:\n"
+                    '{"coram": "...", "summary": "2-sentence summary", "has_directions": true/false, '
+                    '"directions": "Exact directions issued by the Court (empty string if none)", '
+                    '"deadline_date": "YYYY-MM-DD if stated or computable from Order Date, else null"}'
+                )
+                parts_payload = [
+                    {"text": ocr_prompt},
+                    {"inline_data": {"mime_type": "application/pdf", "data": b64_pdf}},
+                ]
+                engine_prefix = 'Gemini Vision OCR'
+            except Exception:
+                parts_payload = []
+        if not parts_payload:
+            return scu.rule_based_order_analyzer(text or '', order_date_str)
+    else:
+        focused_text = scu.prepare_order_body(text)[:12000]
+        prompt = (
+            "You are a legal clerk extracting court directions and compliance deadlines from a Patna High Court order.\n"
+            f"Order Date: {order_date_str or 'Unknown'}\n\n"
+            f'Order Text:\n"""\n{focused_text}\n"""\n\n'
+            "Return ONLY a JSON object with:\n"
+            '1. "summary": Clear 2-sentence summary of what the court ordered.\n'
+            '2. "has_directions": true if the Court issued any direction, compliance step, notice, LCR call, defect removal, filing, stay condition, or next date; false if purely disposed/adjourned with no compliance steps.\n'
+            '3. "directions": Exact court directions issued (concise, faithful to order text; empty string if none).\n'
+            '4. "deadline_date": YYYY-MM-DD deadline (if a duration like "within 4 weeks" or "two weeks time" is given, calculate exact date from Order Date; if explicit next listing/compliance date is given, return YYYY-MM-DD; otherwise null).\n'
+            "Output valid JSON ONLY:"
+        )
+        parts_payload = [{"text": prompt}]
+
+    body = {
+        "contents": [{"parts": parts_payload}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+    hdrs = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+
+    with _GEMINI_SEMAPHORE:
+        for idx_m, model_name in enumerate(_FAST_GEMINI_MODELS):
+            now_ts = time.time()
+            with _MODEL_LOCK:
+                cd_until = _MODEL_COOLDOWN.get(model_name, 0)
+            if now_ts < cd_until and idx_m < len(_FAST_GEMINI_MODELS) - 1:
+                continue
+
+            max_tries = 2 if idx_m == len(_FAST_GEMINI_MODELS) - 1 else 1
+            for attempt in range(max_tries):
+                try:
+                    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                    resp = session.post(endpoint, headers=hdrs, json=body, timeout=25)
+                    if resp.status_code in (429, 503):
+                        with _MODEL_LOCK:
+                            _MODEL_COOLDOWN[model_name] = time.time() + 30.0
+                        if attempt < max_tries - 1:
+                            time.sleep(1.5)
+                            continue
+                        break
+                    if resp.status_code != 200:
+                        break
+                    data = resp.json()
+                    cands = data.get("candidates") or []
+                    if not cands:
+                        break
+                    parts = cands[0].get("content", {}).get("parts", [])
+                    resp_text = "".join(
+                        p.get("text", "") for p in parts if not p.get("thought") and p.get("text")
+                    ).strip()
+                    if resp_text.startswith("```"):
+                        resp_text = re.sub(r'^```(?:json)?\s*', '', resp_text)
+                        resp_text = re.sub(r'\s*```$', '', resp_text)
+                    try:
+                        parsed = json.loads(resp_text)
+                    except Exception:
+                        fb = resp_text.find('{')
+                        lb = resp_text.rfind('}')
+                        if fb != -1 and lb > fb:
+                            parsed = json.loads(resp_text[fb:lb + 1])
+                        else:
+                            raise
+                    dl_val = str(parsed.get("deadline_date") or "").strip()
+                    if dl_val.lower() in ('none', 'null', 'n/a'):
+                        dl_val = ''
+                    return {
+                        "gemini_summary": scu.clean_ws(parsed.get("summary", "")) or "Court order summarized.",
+                        "has_directions": bool(parsed.get("has_directions", False)),
+                        "directions": scu.clean_ws(parsed.get("directions", "")),
+                        "deadline_date": dl_val,
+                        "coram": scu.clean_ws(parsed.get("coram", "")) or coram,
+                        "ai_engine": f"{engine_prefix} ({model_name})",
+                    }
+                except Exception:
+                    if attempt < max_tries - 1:
+                        time.sleep(0.8)
+                        continue
+                    break
+
+    return scu.rule_based_order_analyzer(text, order_date_str)
+
+
+def process_case(session, case_key, status_url, cases_db, assistants_db, snapshots, tmp_dir, use_gemini=False, api_key=''):
     base = make_base_row(case_key, status_url, cases_db, assistants_db)
 
     snap = snapshots.get(case_key)
@@ -137,22 +259,26 @@ def process_case(session, case_key, status_url, cases_db, assistants_db, snapsho
 
     extracted_text = ''
     has_pdf = False
+    pdf_path = None
     if item.get('button_name'):
         safe_key = re.sub(r'[^A-Za-z0-9._-]', '_', case_key)
         pdf_path = os.path.join(tmp_dir, f"{safe_key}.pdf")
-        try:
-            scu.download_order_pdf(session, status_url, form_tokens, item['button_name'], pdf_path)
-            if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
-                has_pdf = True
-                extracted_text = scu.extract_pdf_text(pdf_path)
-        finally:
-            if os.path.exists(pdf_path):
-                try:
-                    os.remove(pdf_path)
-                except Exception:
-                    pass
+        scu.download_order_pdf(session, status_url, form_tokens, item['button_name'], pdf_path)
+        if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
+            has_pdf = True
+            extracted_text = scu.extract_pdf_text(pdf_path)
 
-    analysis = scu.rule_based_order_analyzer(extracted_text, ord_dt)
+    try:
+        if use_gemini and api_key:
+            analysis = fast_analyze_with_gemini(session, extracted_text, ord_dt, api_key, pdf_path=pdf_path if has_pdf else None)
+        else:
+            analysis = scu.rule_based_order_analyzer(extracted_text, ord_dt)
+    finally:
+        if pdf_path and os.path.exists(pdf_path):
+            try:
+                os.remove(pdf_path)
+            except Exception:
+                pass
     return {
         'case_key': base['case_key'],
         'dealing_assistant': base['dealing_assistant'],
@@ -185,7 +311,9 @@ def run_scan_shard(args):
         pair for idx, pair in enumerate(all_items)
         if idx % args.shards == args.shard_index
     ]
-    print(f"Shard {args.shard_index}/{args.shards}: {len(shard_items)} cases (of {len(all_items)} total), workers={args.workers}")
+    api_key = (os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY') or '').strip()
+    use_gemini = bool(args.use_gemini and api_key)
+    print(f"Shard {args.shard_index}/{args.shards}: {len(shard_items)} cases (of {len(all_items)} total), workers={args.workers}, use_gemini={use_gemini}")
 
     tmp_dir = tempfile.mkdtemp(prefix=f"phc_shard_{args.shard_index}_")
     thread_local = threading.local()
@@ -209,7 +337,7 @@ def run_scan_shard(args):
     def worker(pair):
         ckey, curl = pair
         try:
-            return process_case(get_session(), ckey, curl, cases_db, assistants_db, snapshots, tmp_dir), None
+            return process_case(get_session(), ckey, curl, cases_db, assistants_db, snapshots, tmp_dir, use_gemini=use_gemini, api_key=api_key), None
         except Exception as exc:
             base = make_base_row(ckey, curl, cases_db, assistants_db)
             row = no_order_row(base, note=f"Fetch error: {str(exc)[:120]}")
@@ -432,6 +560,8 @@ def write_excel_workbook(rows, output_path):
         da_sheet_stats.append((da, sheet_title, len(da_rows), da_orders, da_passed, da_next30, da_future))
 
     with_orders = sum(1 for r in rows if r.get('order_type') in ('Order', 'Judgment'))
+    gemini_count = sum(1 for r in rows if str(r.get('analyzer') or '').startswith('Gemini'))
+    rule_count = sum(1 for r in rows if r.get('analyzer') == 'Legal Rule Analyzer')
     passed_count = sum(1 for r in rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'passed')
     next30_count = sum(1 for r in rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'next30')
     future_count = sum(1 for r in rows if classify_deadline(r.get('deadline_date'), today_str, next_30_str) == 'future')
@@ -442,7 +572,7 @@ def write_excel_workbook(rows, output_path):
         ('Generated On (IST)', now_ist.strftime('%d %b %Y, %I:%M %p IST'), f'Reference Date: {today_str} | Next 30 Days through {next_30_str}'),
         ('Total Cases Compiled', len(rows), 'All mapped database cases (every Case Status URL is hyperlinked)'),
         ('Dealing Assistant Sheets Created', len(da_sheet_stats), 'Separate worksheet for every Dealing Assistant (plus Unassigned if any)'),
-        ('Cases With Orders / Judgments', with_orders, 'Latest order or judgment extracted per case'),
+        ('Cases With Orders / Judgments', with_orders, f'Gemini AI: {gemini_count} | Legal Rule Analyzer fallback: {rule_count}'),
         ('Cases Without Uploaded Orders', sum(1 for r in rows if r.get('order_type') == 'No Order Found'), 'No order/judgment listed on Patna HC status page'),
         ('Fetch Errors', fetch_errors, 'Transient Patna HC timeout/HTTP errors during crawl'),
         ('Passed Deadlines (< ' + today_str + ')', passed_count, 'Highlighted in YELLOW (#FEF08A)'),
@@ -591,6 +721,7 @@ def main():
     p_scan.add_argument('--shard-index', type=int, default=0)
     p_scan.add_argument('--workers', type=int, default=24)
     p_scan.add_argument('--limit', type=int, default=0)
+    p_scan.add_argument('--use-gemini', action='store_true', help='Analyze court orders with Gemini first (fallback to Legal Rule Analyzer on failure)')
     p_scan.add_argument('--shard-out', type=str, required=True)
 
     p_merge = sub.add_parser('merge', help='Merge shard JSON files into one styled .xlsx')
