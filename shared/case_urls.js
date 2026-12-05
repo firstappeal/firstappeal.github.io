@@ -5719,7 +5719,11 @@ const CASE_STATUS_URLS = {
   "FA/223/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTE4MTkzMjAyNg==-oFrF8qgnpN8=",
   "FA/224/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTE5NTIyMjAyNg==-f2xOJRluj0I=",
   "FA/225/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTIxMzI2MjAyNg==-Q--ak1--Ug3BOK4lg=",
-  "FA/226/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTIwOTk2MjAyNg==-L8--ak1--742bb6E8="
+  "FA/226/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTIwOTk2MjAyNg==-L8--ak1--742bb6E8=",
+  "FA/227/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTI2MTI4MjAyNg==-xtPKiVRxOmw=",
+  "FA/228/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTI2Nzg1MjAyNg==-HDcECtt1O2Q=",
+  "FA/229/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTI2ODQ0MjAyNg==-8N--ak1--T2p71--am1--cU=",
+  "FA/230/2026": "https://patnahighcourt.gov.in/CaseStatus/QlJIQzAxMTI3OTMxMjAyNg==-7p46xK1WWP4="
 };
 
 /**
