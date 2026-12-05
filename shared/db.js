@@ -770,12 +770,6 @@
         const key = String(item.id);
         const existing = map.get(key);
         if (!existing) {
-          // If baseline min_date is set, ignore orphaned pre-baseline remote rows (unless manually uploaded upd_*)
-          const minDate = remoteMeta && remoteMeta.min_date ? String(remoteMeta.min_date) : '';
-          const detDate = String(item.date_detected || item.detected_at || '').slice(0, 10);
-          if (minDate && detDate && /^\d{4}-\d{2}-\d{2}$/.test(detDate) && detDate < minDate && !String(key).startsWith('upd_')) {
-            return;
-          }
           map.set(key, item);
         } else {
           // Preserve rich static/local metadata and only apply non-empty remote fields & status overrides
