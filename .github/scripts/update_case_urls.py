@@ -326,6 +326,7 @@ def sync_cases_db(records):
     cases = _extract_js_object(content, 'CASES_DB')
     if not isinstance(cases, dict):
         return
+    valid_keys = set()
     added = 0
     for r in records:
         c_type = 'FA' if (r.get('case_type') or 'First Appeal') == 'First Appeal' else r.get('case_type')
@@ -334,13 +335,20 @@ def sync_cases_db(records):
         c_year = str(r.get('case_year') or '').strip()
         if not c_no or not c_year: continue
         key = f"FA/{c_no}/{c_year}"
+        valid_keys.add(key)
         if key not in cases:
             cases[key] = {
                 'appellant': r.get('appellant') or '',
                 'respondent': r.get('respondent') or ''
             }
             added += 1
-    if added > 0:
+    removed = 0
+    if len(valid_keys) > 100:
+        stale = [k for k in list(cases.keys()) if k not in valid_keys]
+        for k in stale:
+            del cases[k]
+            removed += 1
+    if added > 0 or removed > 0:
         formatted = []
         for k in sorted(cases.keys(), key=lambda x: (
             int(x.split('/')[2]) if len(x.split('/')) == 3 and x.split('/')[2].isdigit() else 0,
@@ -352,7 +360,7 @@ def sync_cases_db(records):
         new_js = f"const CASES_DB = {{\n{entries_str}\n}};\n\nif (typeof window !== 'undefined') {{\n  window.CASES_DB = CASES_DB;\n}}\n"
         with open(CASES_DB_PATH, 'w', encoding='utf-8') as f:
             f.write(new_js)
-        print(f"✓ Synced {added} new cases into shared/cases_db.js (Total: {len(cases)}).")
+        print(f"✓ Synced shared/cases_db.js (+{added}, -{removed}, Total: {len(cases)}).")
 
 def main():
     print("=== Starting Patna High Court Case Status URL Sync ===")
@@ -366,6 +374,7 @@ def main():
     known_urls = load_case_urls()
     print(f"Existing URLs in shared/case_urls.js: {len(known_urls)}")
 
+    valid_fa_keys = set()
     to_fetch = []
     seen_fetch_keys = set()
     for r in records:
@@ -378,6 +387,7 @@ def main():
             continue
             
         key = f"FA/{c_no}/{c_year}"
+        valid_fa_keys.add(key)
         raw_dj = r.get('data_json')
         data_json = dict(raw_dj) if isinstance(raw_dj, dict) else {}
         has_url_in_dict = key in known_urls
@@ -387,8 +397,19 @@ def main():
             seen_fetch_keys.add(key)
             to_fetch.append((key, c_no, c_year, r['id'], data_json))
 
+    base_urls = (
+        {k: v for k, v in known_urls.items() if k in valid_fa_keys}
+        if len(valid_fa_keys) > 100
+        else dict(known_urls)
+    )
+    pruned_count = len(known_urls) - len(base_urls)
+
     if not to_fetch:
-        print("✓ All cases already have status URLs indexed! Everything is up to date.")
+        if pruned_count > 0:
+            save_case_urls(base_urls)
+            print(f"✓ Pruned {pruned_count} removed cases from {CASE_URLS_PATH} (Total: {len(base_urls)}).")
+        else:
+            print("✓ All cases already have status URLs indexed! Everything is up to date.")
         return
 
     print(f"\nFound {len(to_fetch)} new cases needing URL retrieval:")
@@ -399,7 +420,7 @@ def main():
 
     print(f"\nFetching URLs from patnahighcourt.gov.in using parallel workers...")
     success_count = 0
-    updated_dict = dict(known_urls)
+    updated_dict = dict(base_urls)
 
     def process_case(item):
         key, c_no, c_year, r_id, d_json = item

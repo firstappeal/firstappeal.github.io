@@ -1545,6 +1545,9 @@ def main():
                     save_snapshots(snapshots)
                     save_updates(existing_updates[:300], min_date=args.min_date)
 
+    if args.all and len(case_urls) > 100:
+        snapshots = {k: v for k, v in snapshots.items() if k in case_urls}
+
     existing_updates = existing_updates[:300]
     duration_sec = round(time.time() - run_start_ts, 1)
     now_ist = datetime.now(IST)

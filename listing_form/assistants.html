@@ -381,6 +381,8 @@
     </section>
   </main>
 
+  <script src="../shared/cases_db.js?v=4"></script>
+  <script src="../shared/case_urls.js?v=3"></script>
   <script>document.write('<script src="assistants_db.js?v=' + Date.now() + '"><\/script>');</script>
   <script>
     const REPO = 'firstappeal/firstappeal.github.io';
@@ -406,16 +408,86 @@
     const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJiY3JrbW1seXd2bmtwcXpleHVoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4NjU4MDksImV4cCI6MjEwMDQ0MTgwOX0.2V5qdZXPSr8UCKWvRT0htUpIG6Hy7nm8Ruv2Eg-jpjY';
 
     let MASTER_CASES = [];
+    let SUPA_MASTER_CASES = [];
     let uniqueAssistants = [];
 
-    function updateSummaryStats() {
-      const masterSet = new Set(MASTER_CASES);
-      const assignedCount = Object.keys(ASSISTANTS_DB || {}).filter(k => ASSISTANTS_DB[k] && (MASTER_CASES.length === 0 || masterSet.has(k))).length;
-      const unassignedCount = MASTER_CASES.length > 0 ? Math.max(0, MASTER_CASES.length - assignedCount) : 0;
+    function normalizeMasterCaseKey(rawKey, caseType) {
+      let s = String(rawKey || '').trim();
+      if (!s) return '';
+      const t = String(caseType || '').trim().toUpperCase();
+      if (t && t !== 'FA' && !t.includes('FIRST APPEAL')) {
+        const code = t.includes('MISC') ? 'MA'
+          : (t.includes('SECOND') ? 'SA'
+          : (t.includes('CIVIL APPEAL') ? 'CA' : t.replace(/\s+/g, '')));
+        const clean = s.replace(/^(?:FA|MA|SA|CA|First Appeal)\//i, '').trim();
+        return clean ? `${code}/${clean}` : '';
+      }
+      return s.replace(/^(?:FA|First Appeal)\//i, '').trim();
+    }
 
-      document.getElementById('statMasterCount').textContent = MASTER_CASES.length > 0 ? MASTER_CASES.length.toLocaleString('en-IN') : 'Loading…';
-      document.getElementById('statAssignedCount').textContent = Object.keys(ASSISTANTS_DB || {}).length.toLocaleString('en-IN');
-      document.getElementById('statUnassignedCount').textContent = MASTER_CASES.length > 0 ? unassignedCount.toLocaleString('en-IN') : '—';
+    function getAssignedAssistant(caseNo) {
+      if (typeof ASSISTANTS_DB === 'undefined' || !ASSISTANTS_DB) return '';
+      const raw = String(caseNo || '').trim();
+      if (!raw) return '';
+      const shortKey = raw.replace(/^(?:FA|First Appeal)\//i, '').trim();
+      const val = ASSISTANTS_DB[raw] || ASSISTANTS_DB[shortKey] || ASSISTANTS_DB[`FA/${shortKey}`] || '';
+      return String(val).trim();
+    }
+
+    function compareCaseKeys(a, b) {
+      const pa = String(a).split('/');
+      const pb = String(b).split('/');
+      const ya = parseInt(pa[pa.length - 1], 10) || 0;
+      const yb = parseInt(pb[pb.length - 1], 10) || 0;
+      if (ya !== yb) return ya - yb;
+      const na = parseInt(pa[pa.length - 2], 10) || 0;
+      const nb = parseInt(pb[pb.length - 2], 10) || 0;
+      if (na !== nb) return na - nb;
+      return String(a).localeCompare(String(b));
+    }
+
+    function rebuildMasterCases(supaCases) {
+      if (Array.isArray(supaCases)) {
+        SUPA_MASTER_CASES = supaCases;
+      }
+      const set = new Set();
+      if (typeof CASES_DB !== 'undefined' && CASES_DB) {
+        Object.keys(CASES_DB).forEach(k => {
+          const norm = normalizeMasterCaseKey(k);
+          if (norm) set.add(norm);
+        });
+      }
+      if (typeof CASE_STATUS_URLS !== 'undefined' && CASE_STATUS_URLS) {
+        Object.keys(CASE_STATUS_URLS).forEach(k => {
+          const norm = normalizeMasterCaseKey(k);
+          if (norm) set.add(norm);
+        });
+      }
+      SUPA_MASTER_CASES.forEach(k => {
+        const norm = normalizeMasterCaseKey(k);
+        if (norm) set.add(norm);
+      });
+      if (typeof ASSISTANTS_DB !== 'undefined' && ASSISTANTS_DB) {
+        Object.keys(ASSISTANTS_DB).forEach(k => {
+          if (String(ASSISTANTS_DB[k] || '').trim()) {
+            const norm = normalizeMasterCaseKey(k);
+            if (norm) set.add(norm);
+          }
+        });
+      }
+      MASTER_CASES = Array.from(set).sort(compareCaseKeys);
+    }
+
+    function updateSummaryStats() {
+      const masterCount = MASTER_CASES.length;
+      const assignedCount = masterCount > 0
+        ? MASTER_CASES.filter(k => Boolean(getAssignedAssistant(k))).length
+        : Object.values(ASSISTANTS_DB || {}).filter(v => String(v || '').trim() !== '').length;
+      const unassignedCount = masterCount > 0 ? Math.max(0, masterCount - assignedCount) : 0;
+
+      document.getElementById('statMasterCount').textContent = masterCount > 0 ? masterCount.toLocaleString('en-IN') : 'Loading…';
+      document.getElementById('statAssignedCount').textContent = assignedCount.toLocaleString('en-IN');
+      document.getElementById('statUnassignedCount').textContent = masterCount > 0 ? unassignedCount.toLocaleString('en-IN') : '—';
       document.getElementById('statAssistantsCount').textContent = uniqueAssistants.length.toLocaleString('en-IN');
     }
 
@@ -442,23 +514,32 @@
 
           data.forEach(row => {
             if (row.case_no && row.case_year) {
-              loaded.push(`${row.case_no}/${row.case_year}`);
+              const norm = normalizeMasterCaseKey(`${row.case_no}/${row.case_year}`, row.case_type);
+              if (norm) loaded.push(norm);
             }
           });
 
           offset += limit;
         }
 
-        MASTER_CASES = Array.from(new Set(loaded));
+        rebuildMasterCases(loaded);
         if (syncPill) syncPill.innerHTML = `<i class="fa-solid fa-cloud-check"></i> Synced (${MASTER_CASES.length.toLocaleString('en-IN')} cases)`;
         updateSummaryStats();
       } catch (err) {
         console.error(err);
+        rebuildMasterCases();
         if (syncPill) {
-          syncPill.style.background = 'rgba(239, 68, 68, 0.16)';
-          syncPill.style.borderColor = 'rgba(239, 68, 68, 0.4)';
-          syncPill.style.color = '#fca5a5';
-          syncPill.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Master Load Failed';
+          if (MASTER_CASES.length > 0) {
+            syncPill.style.background = 'rgba(245, 158, 11, 0.16)';
+            syncPill.style.borderColor = 'rgba(245, 158, 11, 0.4)';
+            syncPill.style.color = '#fcd34d';
+            syncPill.innerHTML = `<i class="fa-solid fa-database"></i> Local Master (${MASTER_CASES.length.toLocaleString('en-IN')} cases)`;
+          } else {
+            syncPill.style.background = 'rgba(239, 68, 68, 0.16)';
+            syncPill.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+            syncPill.style.color = '#fca5a5';
+            syncPill.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Master Load Failed';
+          }
         }
         updateSummaryStats();
       }
@@ -466,6 +547,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       extractUniqueAssistants();
+      rebuildMasterCases();
       populateDropdowns();
       updateSummaryStats();
       loadMasterCases();
@@ -606,6 +688,7 @@
         document.getElementById('addCaseNo').value = '';
         sel.value = '';
         extractUniqueAssistants();
+        rebuildMasterCases();
         populateDropdowns();
         updateSummaryStats();
       } else {
@@ -646,6 +729,7 @@
         showMsg('manageStatus', `Success! Renamed '${oldName}' to '${newName}' across ${count} cases.`, "#6ee7b7");
         document.getElementById('manageNewName').value = '';
         extractUniqueAssistants();
+        rebuildMasterCases();
         populateDropdowns();
         updateSummaryStats();
         document.getElementById('resultsArea').style.display = 'none';
@@ -683,6 +767,7 @@
       if (success) {
         showMsg('manageStatus', `Success! Deleted '${name}' and unassigned from ${count} cases.`, "#6ee7b7");
         extractUniqueAssistants();
+        rebuildMasterCases();
         populateDropdowns();
         updateSummaryStats();
         document.getElementById('resultsArea').style.display = 'none';
@@ -705,7 +790,7 @@
       let count = 0;
 
       for (const caseNo of caseList) {
-        const astName = (ASSISTANTS_DB && ASSISTANTS_DB[caseNo]) ? ASSISTANTS_DB[caseNo] : '';
+        const astName = getAssignedAssistant(caseNo);
 
         let match = true;
         if (year && !caseNo.endsWith('/' + year)) match = false;
@@ -775,6 +860,7 @@
             ASSISTANTS_DB[caseNo] = astName;
           } else {
             delete ASSISTANTS_DB[caseNo];
+            delete ASSISTANTS_DB[`FA/${caseNo}`];
           }
           updatedCount++;
         }
@@ -795,6 +881,7 @@
         showMsg('updateStatus', `Success! Globally updated ${updatedCount} cases (live site updates within ~1 minute).`, '#6ee7b7');
         selectAll(false);
         extractUniqueAssistants();
+        rebuildMasterCases();
         populateDropdowns();
         updateSummaryStats();
       } else {
