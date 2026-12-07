@@ -80,6 +80,9 @@
                     <a href="case_updates/index.html?filter=orders" id="updatesOrdersBadge" class="reminder-pill-badge" style="background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; text-decoration:none;cursor:pointer;" title="New orders passed">
                         <i class="fa-solid fa-gavel"></i> <span id="updatesOrdersCount">0</span> Orders
                     </a>
+                    <button type="button" id="dashboardRunScanBtn" class="reminder-portal-link" style="color: #fff; background: #7c3aed; border: 1px solid #6d28d9; cursor: pointer;" title="Manually trigger GitHub Actions Case Status &amp; Order AI scan now">
+                        <i class="fa-solid fa-play"></i> Run Scan Now
+                    </button>
                     <a href="case_updates/index.html" class="reminder-portal-link" style="color: #5b21b6; background: #f5f3ff; border: 1px solid #ddd6fe;">
                         Open Case Updates <i class="fa-solid fa-arrow-right"></i>
                     </a>
@@ -295,6 +298,7 @@
     <script src="shared/cases_db.js?v=4"></script>
     <script src="shared/case_urls.js?v=3"></script>
     <script src="shared/db.js?v=13"></script>
+    <script src="shared/case_updates_trigger.js?v=1"></script>
 
     <!-- SYNC RECENT CASES FROM SUPABASE -->
     <script>
@@ -412,6 +416,8 @@
         sec.style.display = 'block';
       }
 
+      let dashboardPolling = false;
+
       async function renderCaseUpdatesAlerts() {
         const sec = document.getElementById('caseUpdatesReminderSection');
         const subtitleEl = document.getElementById('caseUpdatesSubtitle');
@@ -433,7 +439,7 @@
         }
 
         const meta = window.CASE_UPDATES_META || (typeof CASE_UPDATES_META !== 'undefined' ? CASE_UPDATES_META : null);
-        if (subtitleEl && meta) {
+        if (subtitleEl && meta && !dashboardPolling) {
           if (meta.last_updated_at) {
             const scannedText = meta.cases_scanned ? ` • ${meta.cases_scanned.toLocaleString('en-IN')} / ${(meta.total_cases || meta.cases_scanned).toLocaleString('en-IN')} cases checked` : '';
             subtitleEl.innerHTML = `<strong>Last Updated:</strong> ${esc(meta.last_updated_ist || meta.last_updated_at)}${esc(scannedText)}`;
@@ -461,9 +467,80 @@
         sec.style.display = 'block';
       }
 
+      function updateDashboardScanUI(run) {
+        const btn = document.getElementById('dashboardRunScanBtn');
+        const subtitleEl = document.getElementById('caseUpdatesSubtitle');
+        const runner = window.CaseUpdatesRunner;
+        if (!btn || !runner) return;
+        const elapsed = run ? runner.formatElapsed(run.run_started_at || run.created_at) : '';
+        const isQueued = run && run.status === 'queued';
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${isQueued ? 'Queued…' : 'Scanning…'}`;
+        if (subtitleEl) {
+          const runUrl = (run && run.html_url) || runner.actionsPageUrl;
+          const label = isQueued ? 'Queued on GitHub Actions' : 'Scanning cases & running Gemini Order AI';
+          subtitleEl.innerHTML = `<strong>${esc(label)}${elapsed ? ` (${esc(elapsed)})` : ''}</strong> &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#6d28d9;text-decoration:underline;">View Run</a>`;
+        }
+      }
+
+      async function trackDashboardCloudRun(run) {
+        const runner = window.CaseUpdatesRunner;
+        const btn = document.getElementById('dashboardRunScanBtn');
+        if (!runner || !btn || dashboardPolling) return;
+        dashboardPolling = true;
+        updateDashboardScanUI(run);
+        try {
+          const completed = await runner.pollRunUntilComplete(run && run.id, {
+            intervalMs: 10000,
+            onUpdate: (latest) => updateDashboardScanUI(latest)
+          });
+          if (completed && completed.conclusion === 'success') {
+            const fresh = await runner.fetchFreshCaseUpdates('').catch(() => null);
+            if (fresh && fresh.meta) window.CASE_UPDATES_META = fresh.meta;
+            if (fresh && Array.isArray(fresh.data)) window.CASE_UPDATES_DATA = fresh.data;
+            if (fresh && Array.isArray(fresh.compliances)) window.COMPLIANCES_DATA = fresh.compliances;
+          }
+        } catch (e) {
+          console.warn('Dashboard run tracking error:', e);
+        } finally {
+          dashboardPolling = false;
+          btn.disabled = false;
+          btn.innerHTML = '<i class="fa-solid fa-play"></i> Run Scan Now';
+          renderCaseUpdatesAlerts();
+        }
+      }
+
+      async function initDashboardManualTrigger() {
+        const btn = document.getElementById('dashboardRunScanBtn');
+        const runner = window.CaseUpdatesRunner;
+        if (!btn || !runner) return;
+
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Triggering…';
+          try {
+            const res = await runner.triggerManualRun();
+            trackDashboardCloudRun(res.run);
+          } catch (err) {
+            console.error('Dashboard manual scan failed:', err);
+            alert(err.message || 'Could not trigger GitHub Actions scan.');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-play"></i> Run Scan Now';
+          }
+        });
+
+        try {
+          const latest = await runner.getLatestRun();
+          if (latest && runner.isActiveStatus(latest.status)) {
+            trackDashboardCloudRun(latest);
+          }
+        } catch (e) {}
+      }
+
       document.addEventListener('DOMContentLoaded', () => {
         renderComplianceReminders();
         renderCaseUpdatesAlerts();
+        initDashboardManualTrigger();
       });
       window.addEventListener('pageshow', (e) => {
         if (e.persisted) {

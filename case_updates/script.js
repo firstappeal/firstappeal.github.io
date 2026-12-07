@@ -12,6 +12,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const filterTabs = document.getElementById('filterTabs');
   const markAllReadBtn = document.getElementById('markAllReadBtn');
   const triggerScanBtn = document.getElementById('triggerScanBtn');
+  const runCloudScanBtn = document.getElementById('runCloudScanBtn');
   const liveSyncStatus = document.getElementById('liveSyncStatus');
   const cloudLastUpdatedText = document.getElementById('cloudLastUpdatedText');
 
@@ -1262,53 +1263,121 @@ Output JSON ONLY:`;
     }
   }
 
-  function extractJsonBlockFromJs(text, varName, openChar, closeChar) {
-    const marker = new RegExp(`(?:const|let|var)\\s+${varName}\\s*=\\s*\\${openChar}`);
-    const m = marker.exec(text);
-    if (!m) return null;
-    const start = m.index + m[0].length - 1;
-    let depth = 0;
-    let inString = false;
-    let stringChar = '';
-    let escaped = false;
-    for (let i = start; i < text.length; i++) {
-      const ch = text[i];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (ch === '\\') escaped = true;
-        else if (ch === stringChar) inString = false;
+  async function syncRemoteCaseData() {
+    if (window.CaseUpdatesRunner && typeof window.CaseUpdatesRunner.fetchFreshCaseUpdates === 'function') {
+      const fresh = await window.CaseUpdatesRunner.fetchFreshCaseUpdates('../');
+      const fetchedOk = Boolean((fresh && (fresh.meta || Array.isArray(fresh.data))) || Array.isArray(fresh && fresh.compliances));
+      if (fresh && fresh.meta) window.CASE_UPDATES_META = fresh.meta;
+      if (fresh && Array.isArray(fresh.data)) window.CASE_UPDATES_DATA = fresh.data;
+      if (fresh && Array.isArray(fresh.compliances)) window.COMPLIANCES_DATA = fresh.compliances;
+      return fetchedOk;
+    }
+    return false;
+  }
+
+  let activeCloudPolling = false;
+  const origRunScanHtml = runCloudScanBtn ? runCloudScanBtn.innerHTML : '';
+
+  function renderRunInProgress(run) {
+    const runner = window.CaseUpdatesRunner;
+    const elapsed = runner && run ? runner.formatElapsed(run.run_started_at || run.created_at) : '';
+    const stateLabel = run && run.status === 'queued' ? 'Queued on GitHub Actions' : 'Scanning cases & running Gemini Order AI';
+    const runUrl = (run && run.html_url) || (runner ? runner.actionsPageUrl : '#');
+    const timeSuffix = elapsed ? ` (${elapsed})` : '';
+
+    if (runCloudScanBtn) {
+      runCloudScanBtn.disabled = true;
+      runCloudScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${run && run.status === 'queued' ? 'Queued…' : 'Scanning…'}`;
+    }
+    if (liveSyncStatus) {
+      liveSyncStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> ${run && run.status === 'queued' ? 'Queued' : 'Scanning'}${esc(timeSuffix)}`;
+    }
+    if (cloudLastUpdatedText) {
+      cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> <strong>${esc(stateLabel)}${esc(timeSuffix)}</strong> &bull; Usually takes ~8–10 min &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:underline;">View GitHub Actions Run</a>`;
+    }
+  }
+
+  async function trackCloudRun(run) {
+    const runner = window.CaseUpdatesRunner;
+    if (!runner || activeCloudPolling) return;
+    activeCloudPolling = true;
+    renderRunInProgress(run);
+
+    try {
+      const completed = await runner.pollRunUntilComplete(run && run.id, {
+        intervalMs: 10000,
+        onUpdate: (latest) => renderRunInProgress(latest)
+      });
+
+      if (completed && completed.conclusion === 'success') {
+        const fetchedOk = await syncRemoteCaseData();
+        renderCloudStatus();
+        await loadData();
+        showToast(
+          fetchedOk
+            ? `Manual cloud scan completed (${allUpdates.length} update${allUpdates.length === 1 ? '' : 's'} loaded).`
+            : 'Manual cloud scan completed on GitHub Actions.',
+          'success'
+        );
       } else {
-        if (ch === '"' || ch === "'" || ch === '`') {
-          inString = true;
-          stringChar = ch;
-        } else if (ch === openChar) {
-          depth++;
-        } else if (ch === closeChar) {
-          depth--;
-          if (depth === 0) {
-            return JSON.parse(text.slice(start, i + 1));
-          }
+        renderCloudStatus();
+        const runUrl = (completed && completed.html_url) || runner.actionsPageUrl;
+        showToast(`Cloud scan finished with status: ${(completed && completed.conclusion) || 'unknown'}. Check GitHub Actions.`, 'warning');
+        if (cloudLastUpdatedText) {
+          cloudLastUpdatedText.innerHTML += ` &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#fca5a5;text-decoration:underline;">Inspect failed run</a>`;
         }
       }
+    } catch (err) {
+      console.warn('Cloud run poll error:', err);
+      renderCloudStatus();
+      showToast(err.message || 'Stopped waiting for cloud scan.', 'warning');
+    } finally {
+      activeCloudPolling = false;
+      if (runCloudScanBtn) {
+        runCloudScanBtn.disabled = false;
+        runCloudScanBtn.innerHTML = origRunScanHtml;
+      }
     }
-    return null;
   }
 
-  async function fetchFreshRemoteCaseUpdates(url) {
-    const resp = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const text = await resp.text();
-    return {
-      data: extractJsonBlockFromJs(text, 'CASE_UPDATES_DATA', '[', ']'),
-      meta: extractJsonBlockFromJs(text, 'CASE_UPDATES_META', '{', '}')
-    };
+  async function checkActiveCloudRun() {
+    const runner = window.CaseUpdatesRunner;
+    if (!runner) return;
+    try {
+      const latest = await runner.getLatestRun();
+      if (latest && runner.isActiveStatus(latest.status)) {
+        trackCloudRun(latest);
+      }
+    } catch (e) {
+      // Ignore offline/rate-limit check errors on load
+    }
   }
 
-  async function fetchFreshRemoteArray(url, varName) {
-    const resp = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const text = await resp.text();
-    return extractJsonBlockFromJs(text, varName, '[', ']');
+  if (runCloudScanBtn) {
+    runCloudScanBtn.addEventListener('click', async () => {
+      const runner = window.CaseUpdatesRunner;
+      if (!runner) {
+        showToast('Manual trigger helper failed to load.', 'warning');
+        return;
+      }
+      runCloudScanBtn.disabled = true;
+      runCloudScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Triggering…`;
+
+      try {
+        const res = await runner.triggerManualRun();
+        if (res.alreadyRunning) {
+          showToast('A cloud case scan is already running — tracking progress.', 'info');
+        } else {
+          showToast('Cloud Case Status & Order AI scan started on GitHub Actions (~8–10 min).', 'success');
+        }
+        trackCloudRun(res.run);
+      } catch (err) {
+        console.error('Manual scan trigger failed:', err);
+        showToast(err.message || 'Could not trigger GitHub Actions scan.', 'warning');
+        runCloudScanBtn.disabled = false;
+        runCloudScanBtn.innerHTML = origRunScanHtml;
+      }
+    });
   }
 
   triggerScanBtn.addEventListener('click', async () => {
@@ -1317,23 +1386,9 @@ Output JSON ONLY:`;
     triggerScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Syncing Remote Data…`;
 
     try {
-      const [freshCaseRes, freshCompliances] = await Promise.all([
-        fetchFreshRemoteCaseUpdates('../shared/case_updates_data.js').catch(() => null),
-        fetchFreshRemoteArray('../shared/compliances_data.js', 'COMPLIANCES_DATA').catch(() => null)
-      ]);
+      const fetchedOk = await syncRemoteCaseData();
 
-      const fetchedOk = Boolean(freshCaseRes || Array.isArray(freshCompliances));
-      if (freshCaseRes && freshCaseRes.meta) {
-        window.CASE_UPDATES_META = freshCaseRes.meta;
-      }
-      if (freshCaseRes && Array.isArray(freshCaseRes.data)) {
-        window.CASE_UPDATES_DATA = freshCaseRes.data;
-      }
-      if (Array.isArray(freshCompliances)) {
-        window.COMPLIANCES_DATA = freshCompliances;
-      }
-
-      renderCloudStatus();
+      if (!activeCloudPolling) renderCloudStatus();
       await loadData();
       if (fetchedOk) {
         showToast(`Synced remote status (${allUpdates.length} update${allUpdates.length === 1 ? '' : 's'}).`, 'success');
@@ -1343,7 +1398,7 @@ Output JSON ONLY:`;
     } catch (err) {
       console.warn('Refresh error:', err);
       await loadData();
-      renderCloudStatus();
+      if (!activeCloudPolling) renderCloudStatus();
       showToast('Loaded cached updates (remote fetch unavailable offline).', 'warning');
     } finally {
       triggerScanBtn.disabled = false;
@@ -1414,4 +1469,5 @@ Output JSON ONLY:`;
   // Initial load
   renderCloudStatus();
   await loadData();
+  checkActiveCloudRun();
 });

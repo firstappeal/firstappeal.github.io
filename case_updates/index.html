@@ -35,6 +35,9 @@
         <span class="live-sync-indicator" id="liveSyncStatus" title="Automated GitHub Actions schedule: Daily at 08:00 IST (Rolling Baseline)">
           <i class="fa-solid fa-circle-dot" style="color:var(--accent-green);"></i> Cloud Sync Active
         </span>
+        <button type="button" class="btn btn-ai" id="runCloudScanBtn" title="Manually trigger GitHub Actions Case Status &amp; Order AI scan now">
+          <i class="fa-solid fa-play"></i> Run Scan Now
+        </button>
         <button type="button" class="btn btn-secondary" id="triggerScanBtn" title="Fetch latest remote case updates">
           <i class="fa-solid fa-arrows-rotate"></i> Refresh Updates
         </button>
@@ -134,7 +137,7 @@
             <i class="fa-solid fa-clock-rotate-left" style="color:var(--accent-green);"></i> Checking cloud monitor status…
           </div>
           <div id="cloudScheduleText" style="font-size:0.78rem;">
-            <i class="fa-solid fa-calendar-days"></i> Auto-runs daily at <strong>08:00 AM</strong>, <strong>03:00 PM</strong> &amp; <strong>10:30 PM IST</strong> across all mapped cases
+            <i class="fa-solid fa-calendar-days"></i> Auto-runs daily at <strong>08:00 AM IST</strong> (Rolling Baseline) &bull; Or click <strong>Run Scan Now</strong> anytime
           </div>
         </div>
 
@@ -335,6 +338,7 @@
   <script>document.write('<script src="../shared/compliances_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
   <script src="../shared/db.js?v=13"></script>
-  <script src="script.js?v=9"></script>
+  <script src="../shared/case_updates_trigger.js?v=1"></script>
+  <script src="script.js?v=10"></script>
 </body>
 </html>
