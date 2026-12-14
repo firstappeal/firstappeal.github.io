@@ -815,9 +815,10 @@ def resolve_assistant_name(assistants_db, case_no, case_year, case_key=""):
 def load_priority_case_keys(existing_updates):
     """
     Collects high-priority case keys to check first on every run:
-      1. Cases listed in recent Patna HC Cause Lists (Supabase cause_lists, last 14 days)
-      2. Cases with pending Compliances (shared/compliances_data.js)
-      3. Cases already tracked in Case Updates
+      1. Printed Patna HC Cause List cases (DD-Mon-YYYY rows in Supabase cause_lists, newest date first)
+      2. Other recent Cause List entries in Supabase cause_lists (newest date first)
+      3. Cases with pending Compliances (Supabase + shared/compliances_data.js)
+      4. Cases already tracked in Case Updates
     """
     priority = []
     seen = set()
@@ -835,9 +836,36 @@ def load_priority_case_keys(existing_updates):
             seen.add(k)
             priority.append(k)
 
-    # 1. Existing case updates
-    for u in (existing_updates or []):
-        add_key(u.get('case_key'))
+    # 1 & 2. Recent Supabase cause_lists (printed Patna HC causelist DD-Mon-YYYY first, newest date first)
+    try:
+        supa_url, hdr = _get_supabase_config()
+        if supa_url:
+            r = requests.get(
+                f"{supa_url}/rest/v1/cause_lists?select=id,date,cases&order=id.desc&limit=40",
+                headers=hdr,
+                timeout=10
+            )
+            if r.status_code == 200:
+                rows = r.json() or []
+                parsed_rows = []
+                for row in rows:
+                    raw_dt = clean_ws(row.get('date') or '')
+                    iso_dt = parse_date_dmy(raw_dt)
+                    sort_dt = iso_dt if re.match(r'^\d{4}-\d{2}-\d{2}$', iso_dt) else '0000-00-00'
+                    is_printed = bool(re.match(r'^\d{1,2}-[A-Za-z]+-\d{4}$', raw_dt))
+                    parsed_rows.append((is_printed, sort_dt, int(row.get('id') or 0), row.get('cases') or []))
+
+                # Printed causelists first (newest date first), then non-printed causelists (newest date first)
+                parsed_rows.sort(key=lambda item: (1 if item[0] else 0, item[1], item[2]), reverse=True)
+                for _, _, _, cases_list in parsed_rows:
+                    for c in cases_list:
+                        if isinstance(c, dict):
+                            cno = c.get('case_no') or ''
+                            nat = c.get('nature') or 'FA'
+                            if cno:
+                                add_key(cno if '/' in cno and cno[:2].isalpha() else f"{nat}/{cno}")
+    except Exception:
+        pass
 
     def map_comp_type(raw_type):
         t = str(raw_type or '').strip().upper()
@@ -851,7 +879,7 @@ def load_priority_case_keys(existing_updates):
             return 'CA'
         return 'FA'
 
-    # 2. Active remote compliances (Supabase + compliances_data.js)
+    # 3. Active remote compliances (Supabase + compliances_data.js)
     remote_recs, _ = _fetch_remote_compliances()
     for c, _, _ in remote_recs:
         if c.get('status') != 'complied' and c.get('case_no') and c.get('case_year'):
@@ -870,25 +898,9 @@ def load_priority_case_keys(existing_updates):
         except Exception:
             pass
 
-    # 3. Recent Supabase cause_lists
-    try:
-        supa_url, hdr = _get_supabase_config()
-        if supa_url:
-            r = requests.get(
-                f"{supa_url}/rest/v1/cause_lists?select=date,cases&order=id.desc&limit=20",
-                headers=hdr,
-                timeout=10
-            )
-            if r.status_code == 200:
-                for row in r.json():
-                    for c in (row.get('cases') or []):
-                        if isinstance(c, dict):
-                            cno = c.get('case_no') or ''
-                            nat = c.get('nature') or 'FA'
-                            if cno:
-                                add_key(cno if '/' in cno and cno[:2].isalpha() else f"{nat}/{cno}")
-    except Exception:
-        pass
+    # 4. Existing case updates
+    for u in (existing_updates or []):
+        add_key(u.get('case_key'))
 
     return priority
 
