@@ -1682,6 +1682,7 @@ def main():
     def get_thread_session():
         s = getattr(thread_local, 'session', None)
         if s is None:
+            time.sleep(random.uniform(0.05, 0.6))
             s = make_browser_session(warm=True)
             thread_local.session = s
         return s
@@ -1759,9 +1760,9 @@ def main():
                     time.sleep(pause_s)
                     browser_session = make_browser_session(warm=True)
     else:
+        from concurrent.futures import FIRST_COMPLETED, wait
+
         def process_case(ckey, curl):
-            if deadline_ts and time.time() >= deadline_ts:
-                return ckey, [], None, False, RuntimeError("Time budget reached")
             if delay_high > 0:
                 time.sleep(random.uniform(delay_low, delay_high))
             s = get_thread_session()
@@ -1781,11 +1782,37 @@ def main():
             except Exception as exc:
                 return ckey, [], None, False, exc
 
+        max_inflight = max(1, args.workers)
+        pending = set()
+        case_iter = iter(cases_to_scan)
+        exhausted = False
+        stopped_early = False
+
         with ThreadPoolExecutor(max_workers=args.workers) as executor:
-            futures = {executor.submit(process_case, ckey, curl): ckey for (ckey, curl) in cases_to_scan}
-            for future in as_completed(futures):
-                ckey, updates, new_snap, is_initial, err = future.result()
-                record_case_result(ckey, updates, new_snap, is_initial, err)
+            while pending or (not exhausted and not stopped_early):
+                while not exhausted and not stopped_early and len(pending) < max_inflight:
+                    if deadline_ts and time.time() >= deadline_ts:
+                        print(f"\n[Budget] Soft time budget of {args.max_minutes}m reached after {completed_count}/{len(cases_to_scan)} cases. Finishing in-flight requests and saving progress.")
+                        stopped_early = True
+                        break
+                    if consecutive_errors >= 20:
+                        print(f"\n[Circuit Breaker] {consecutive_errors} consecutive errors; stopping new requests to avoid overloading Patna High Court server and saving progress.")
+                        stopped_early = True
+                        break
+                    try:
+                        ckey, curl = next(case_iter)
+                    except StopIteration:
+                        exhausted = True
+                        break
+                    pending.add(executor.submit(process_case, ckey, curl))
+
+                if not pending:
+                    break
+
+                done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                for future in done:
+                    ckey, updates, new_snap, is_initial, err = future.result()
+                    record_case_result(ckey, updates, new_snap, is_initial, err)
 
     duration_sec = round(time.time() - run_start_ts, 1)
 
