@@ -1293,7 +1293,7 @@ Output JSON ONLY:`;
       liveSyncStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> ${run && run.status === 'queued' ? 'Queued' : 'Scanning'}${esc(timeSuffix)}`;
     }
     if (cloudLastUpdatedText) {
-      cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> <strong>${esc(stateLabel)}${esc(timeSuffix)}</strong> &bull; Usually takes ~5–8 min (printed causelists + priority) &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:underline;">View GitHub Actions Run</a>`;
+      cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> <strong>${esc(stateLabel)}${esc(timeSuffix)}</strong> &bull; Usually takes ~10–12 min (printed causelists + 600 active cases) &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:underline;">View GitHub Actions Run</a>`;
     }
   }
 
@@ -1368,7 +1368,7 @@ Output JSON ONLY:`;
         if (res.alreadyRunning) {
           showToast('A cloud case scan is already running — tracking progress.', 'info');
         } else {
-          showToast('Cloud Case Status & Order AI scan started (~5–8 min for printed causelists & priority cases).', 'success');
+          showToast('Cloud Case Status & Order AI scan started (~10–12 min for printed causelists & active cases).', 'success');
         }
         trackCloudRun(res.run);
       } catch (err) {

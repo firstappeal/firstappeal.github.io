@@ -16,11 +16,12 @@ on:
         required: false
         default: 'false'
       scan_mode:
-        description: 'smart = printed causelist + priority + oldest-scanned (~6 min); full = all ~5,719 cases (~2 hrs)'
+        description: 'smart = printed causelist + 600 active (~10-12m); active = all ~2,000 active (~35-45m); full = all 5,719 (~95-120m)'
         required: false
         type: choice
         options:
           - smart
+          - active
           - full
         default: smart
 
@@ -31,7 +32,7 @@ concurrency:
 jobs:
   monitor-case-updates:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 150
     permissions:
       contents: write
 
@@ -52,15 +53,20 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          SCOPE_FLAGS="--all --max-minutes 150"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.scan_mode || 'smart' }}" != "full" ] && [ "${{ github.event.inputs.init_snapshots || 'false' }}" != "true" ]; then
-            SCOPE_FLAGS="--limit 300 --max-minutes 15"
+          SCOPE_FLAGS="--all --max-minutes 120"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.init_snapshots || 'false' }}" != "true" ]; then
+            MODE="${{ github.event.inputs.scan_mode || 'smart' }}"
+            if [ "$MODE" = "smart" ]; then
+              SCOPE_FLAGS="--limit 600 --max-minutes 18"
+            elif [ "$MODE" = "active" ]; then
+              SCOPE_FLAGS="--active-only --max-minutes 50"
+            fi
           fi
           EXTRA_FLAGS=""
           if [ "${{ github.event.inputs.init_snapshots || 'false' }}" = "true" ]; then
             EXTRA_FLAGS="--init-snapshots"
           fi
-          python -u scripts/scan_case_updates.py $SCOPE_FLAGS --workers 10 --delay-min 0.2 --delay-max 0.6 --rolling-days 2 $EXTRA_FLAGS
+          python -u scripts/scan_case_updates.py $SCOPE_FLAGS --workers 12 --delay-min 0.05 --delay-max 0.15 --rolling-days 2 $EXTRA_FLAGS
 
       - name: Commit & Push Case Updates & Pruned Compliances
         run: |

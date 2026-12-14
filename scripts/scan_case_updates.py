@@ -1546,9 +1546,10 @@ def main():
     parser.add_argument('--api-key', type=str, help="Google Gemini API key")
     parser.add_argument('--init-snapshots', action='store_true', help="Initialize baseline snapshots without downloading PDFs or creating events")
     parser.add_argument('--workers', type=int, default=1, help="Concurrent browser sessions (default: 1 = human sequential browsing)")
-    parser.add_argument('--delay-min', type=float, default=0.8, help="Minimum human-like pause in seconds between case requests (default: 0.8)")
-    parser.add_argument('--delay-max', type=float, default=2.0, help="Maximum human-like pause in seconds between case requests (default: 2.0)")
+    parser.add_argument('--delay-min', type=float, default=0.05, help="Minimum human-like pause in seconds between case requests (default: 0.05)")
+    parser.add_argument('--delay-max', type=float, default=0.2, help="Maximum human-like pause in seconds between case requests (default: 0.2)")
     parser.add_argument('--max-minutes', type=float, default=0.0, help="Soft time budget in minutes; stops cleanly and saves progress when reached (0 = no limit)")
+    parser.add_argument('--active-only', action='store_true', help="Scan priority cases plus active cases (2026/2027 activity or filed >=2024) only")
     parser.add_argument('--all', action='store_true', help="Scan all mapped cases")
     parser.add_argument('--prune-only', action='store_true', help="Only run compliance 15-day auto-pruning maintenance and exit")
     parser.add_argument('--shards', type=int, default=1, help="Total parallel shard count (default: 1)")
@@ -1629,12 +1630,34 @@ def main():
     else:
         priority_keys = [k for k in load_priority_case_keys(existing_updates) if k in case_urls]
         priority_set = set(priority_keys)
-        rest_keys = sorted(
-            [k for k in case_urls.keys() if k not in priority_set],
+
+        def is_active_case_key(k):
+            snap = snapshots.get(k)
+            if not snap:
+                return True
+            m_yr = re.search(r'/(\d{4})$', k)
+            if m_yr and int(m_yr.group(1)) >= 2024:
+                return True
+            if str(snap.get("last_listing_date") or "") >= "2026-01-01":
+                return True
+            for field in ("orders", "judgments", "ao_filings", "documents"):
+                for item in (snap.get(field) or []):
+                    if "2026" in str(item) or "2027" in str(item):
+                        return True
+            return False
+
+        remaining_keys = [k for k in case_urls.keys() if k not in priority_set]
+        active_rest = sorted(
+            [k for k in remaining_keys if is_active_case_key(k)],
             key=lambda k: (snapshots.get(k) or {}).get("last_scanned_at") or "1970-01-01"
         )
-        ordered_keys = priority_keys + rest_keys
-        selected_keys = ordered_keys if args.all else ordered_keys[:args.limit]
+        dormant_rest = sorted(
+            [k for k in remaining_keys if not is_active_case_key(k)],
+            key=lambda k: (snapshots.get(k) or {}).get("last_scanned_at") or "1970-01-01"
+        )
+        ordered_keys = priority_keys + active_rest + ([] if args.active_only else dormant_rest)
+        selected_keys = ordered_keys if (args.all or args.active_only) else ordered_keys[:args.limit]
+        print(f"Queue breakdown: {len(priority_keys)} priority (printed causelists/compliances/updates) + {len(active_rest)} active (2026+) + {0 if args.active_only else len(dormant_rest)} dormant.")
         if args.shards > 1:
             # Consistent per-key hashing ensures strictly disjoint, non-shifting shard slices
             for k in selected_keys:
