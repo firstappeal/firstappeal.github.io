@@ -1730,7 +1730,7 @@ def main():
     consecutive_errors = 0
     shard_snapshots = {}
     shard_updates = []
-    save_every = 250 if len(cases_to_scan) > 500 else 25
+    save_every = 1500 if len(cases_to_scan) > 1500 else (250 if len(cases_to_scan) > 500 else 25)
     quiet_progress = len(cases_to_scan) > 200
     delay_low = max(0.0, min(args.delay_min, args.delay_max))
     delay_high = max(delay_low, args.delay_max)
@@ -1739,8 +1739,8 @@ def main():
     def make_browser_session(warm=True):
         s = requests.Session()
         s.headers.update(HEADERS)
-        retry = Retry(total=1, connect=1, read=0, status=1, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
-        adapter = HTTPAdapter(pool_connections=2, pool_maxsize=2, max_retries=retry)
+        retry = Retry(total=1, connect=1, read=0, status=1, backoff_factor=0.3, status_forcelist=[500, 502, 503, 504])
+        adapter = HTTPAdapter(pool_connections=4, pool_maxsize=4, max_retries=retry)
         s.mount('https://', adapter)
         s.mount('http://', adapter)
         if warm:
@@ -1756,8 +1756,7 @@ def main():
                 worker_counter += 1
             if phc_ips:
                 thread_local.pinned_ip = phc_ips[w_idx % len(phc_ips)]
-            time.sleep(random.uniform(0.02, 0.3))
-            s = make_browser_session(warm=True)
+            s = make_browser_session(warm=(args.workers <= 2))
             thread_local.session = s
         return s
 
@@ -1773,13 +1772,15 @@ def main():
 
         consecutive_errors = 0
         success_count += 1
+        snap_copy = None
+        upd_copy = None
         with lock:
             snapshots[ckey] = new_snap
             if is_shard_mode:
                 shard_snapshots[ckey] = new_snap
 
             if args.init_snapshots and is_initial:
-                if not quiet_progress or completed_count % 25 == 0 or completed_count == len(cases_to_scan):
+                if not quiet_progress or completed_count % 250 == 0 or completed_count == len(cases_to_scan):
                     print(f"[{completed_count}/{len(cases_to_scan)}] Baseline initialized ({round(time.time()-run_start_ts,1)}s).")
             else:
                 new_for_case = 0
@@ -1792,12 +1793,16 @@ def main():
                         total_new += 1
                         new_for_case += 1
                         print(f"  + NEW: [{ckey}] {upd['title']}")
-                if not quiet_progress or new_for_case > 0 or completed_count % 100 == 0 or completed_count == len(cases_to_scan):
+                if not quiet_progress or new_for_case > 0 or completed_count % 200 == 0 or completed_count == len(cases_to_scan):
                     print(f"[{completed_count}/{len(cases_to_scan)}] Elapsed {round(time.time()-run_start_ts,1)}s | {ckey} (+{new_for_case}, total new: {total_new})")
 
             if not is_shard_mode and success_count % save_every == 0:
-                save_snapshots(snapshots)
-                save_updates(existing_updates[:300], min_date=args.min_date)
+                snap_copy = dict(snapshots)
+                upd_copy = list(existing_updates[:300])
+
+        if snap_copy is not None:
+            save_snapshots(snap_copy)
+            save_updates(upd_copy, min_date=args.min_date)
         return True
 
     if args.workers <= 1:
@@ -1834,14 +1839,11 @@ def main():
                     time.sleep(pause_s)
                     browser_session = make_browser_session(warm=True)
     else:
-        def process_case(ckey, curl):
+        def process_case(ckey, curl, single_snap, is_initial):
             if delay_high > 0:
                 time.sleep(random.uniform(delay_low, delay_high))
             s = get_thread_session()
             try:
-                with lock:
-                    is_initial = (ckey not in snapshots)
-                    single_snap = {ckey: dict(snapshots[ckey])} if ckey in snapshots else {}
                 updates, new_snap = scan_case(
                     s, ckey, curl, cases_db, single_snap,
                     args.api_key, assistants_db=assistants_db,
@@ -1855,7 +1857,7 @@ def main():
                 return ckey, [], None, False, exc
 
         max_inflight = max(1, args.workers)
-        cb_limit = max(25, args.workers * 2)
+        cb_limit = max(40, args.workers * 2)
         pending = set()
         case_iter = iter(cases_to_scan)
         exhausted = False
@@ -1877,7 +1879,9 @@ def main():
                     except StopIteration:
                         exhausted = True
                         break
-                    pending.add(executor.submit(process_case, ckey, curl))
+                    is_init = (ckey not in snapshots)
+                    s_snap = {ckey: dict(snapshots[ckey])} if not is_init else {}
+                    pending.add(executor.submit(process_case, ckey, curl, s_snap, is_init))
 
                 if not pending:
                     break

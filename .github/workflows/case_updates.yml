@@ -32,7 +32,7 @@ concurrency:
 jobs:
   monitor-case-updates:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 90
     permissions:
       contents: write
 
@@ -49,24 +49,24 @@ jobs:
         run: |
           pip install --quiet requests lxml beautifulsoup4 PyMuPDF urllib3
 
-      - name: Run Polite Browser-Session Case Status Monitor & Gemini Order AI
+      - name: Run High-Speed Dual-IP Case Status Monitor & Gemini Order AI
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          SCOPE_FLAGS="--all --max-minutes 130"
+          SCOPE_FLAGS="--all --max-minutes 75"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.init_snapshots || 'false' }}" != "true" ]; then
             MODE="${{ github.event.inputs.scan_mode || 'full' }}"
             if [ "$MODE" = "smart" ]; then
-              SCOPE_FLAGS="--limit 600 --max-minutes 15"
+              SCOPE_FLAGS="--limit 600 --max-minutes 10"
             elif [ "$MODE" = "active" ]; then
-              SCOPE_FLAGS="--active-only --max-minutes 45"
+              SCOPE_FLAGS="--active-only --max-minutes 25"
             fi
           fi
           EXTRA_FLAGS=""
           if [ "${{ github.event.inputs.init_snapshots || 'false' }}" = "true" ]; then
             EXTRA_FLAGS="--init-snapshots"
           fi
-          python -u scripts/scan_case_updates.py $SCOPE_FLAGS --workers 48 --delay-min 0 --delay-max 0 --rolling-days 2 $EXTRA_FLAGS
+          python -u scripts/scan_case_updates.py $SCOPE_FLAGS --workers 150 --delay-min 0 --delay-max 0 --rolling-days 2 $EXTRA_FLAGS
 
       - name: Commit & Push Case Updates & Pruned Compliances
         run: |
