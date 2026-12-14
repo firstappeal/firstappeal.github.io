@@ -187,7 +187,7 @@
 
   async function pollRunUntilComplete(runId, options = {}) {
     const intervalMs = options.intervalMs || 10000;
-    const maxMinutes = options.maxMinutes || 220;
+    const maxMinutes = options.maxMinutes || 340;
     const deadline = Date.now() + maxMinutes * 60 * 1000;
     const onUpdate = typeof options.onUpdate === 'function' ? options.onUpdate : null;
 
