@@ -26,6 +26,9 @@ import sys
 import re
 import json
 import time
+import zlib
+import glob
+import shutil
 import base64
 import argparse
 import tempfile
@@ -710,7 +713,7 @@ def download_order_pdf(session, page_url, form_tokens, button_name, output_path)
         button_name: 'VIEW'
     }
     try:
-        resp = session.post(page_url, data=post_data, headers=HEADERS, verify=False, timeout=25)
+        resp = session.post(page_url, data=post_data, headers=HEADERS, verify=False, timeout=(10, 45))
         if resp.status_code == 200 and resp.content.startswith(b'%PDF'):
             with open(output_path, 'wb') as f:
                 f.write(resp.content)
@@ -1096,11 +1099,16 @@ Output JSON format ONLY:
                         parsed = json.loads(resp_text[first_brace:last_brace + 1])
                     else:
                         raise
+                raw_dl = str(parsed.get("deadline_date") or "").strip()
+                if raw_dl.lower() in ('none', 'null', 'n/a') or not re.match(r'^\d{4}-\d{2}-\d{2}$', raw_dl):
+                    raw_dl = ""
+                elif order_date_str and re.match(r'^\d{4}-\d{2}-\d{2}$', str(order_date_str)) and raw_dl < str(order_date_str):
+                    raw_dl = ""
                 return {
                     "gemini_summary": clean_ws(parsed.get("summary", "")) or "Court order summarized.",
                     "has_directions": bool(parsed.get("has_directions", False)),
                     "directions": clean_ws(parsed.get("directions", "")),
-                    "deadline_date": parsed.get("deadline_date") or "",
+                    "deadline_date": raw_dl,
                     "coram": clean_ws(parsed.get("coram", "")) or coram,
                     "ai_engine": f"{engine_prefix} ({model_name})"
                 }
@@ -1117,7 +1125,7 @@ Output JSON format ONLY:
     print("  [Gemini] Falling back to enhanced rule-based legal analyzer.")
     return rule_based_order_analyzer(text, order_date_str)
 
-def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, sample_html=None, assistants_db=None, init_snapshots=False, recent_days=7, min_date=BASELINE_MIN_DATE):
+def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, sample_html=None, assistants_db=None, init_snapshots=False, recent_days=7, min_date=BASELINE_MIN_DATE, shard_pdf_dir=None):
     """
     Scans a single case for changes against stored snapshot.
     Returns: (new_updates, updated_snapshot_dict)
@@ -1149,7 +1157,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
             html_text = f.read()
     else:
         try:
-            resp = session.get(status_url, headers=HEADERS, verify=False, timeout=12)
+            resp = session.get(status_url, headers=HEADERS, verify=False, timeout=(10, 45))
             if resp.status_code == 200:
                 html_text = resp.text
             else:
@@ -1275,11 +1283,15 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
             pdf_path = os.path.join(PDF_DIR, pdf_fname)
             
             extracted_text = ""
+            downloaded_now = False
             if not os.path.exists(pdf_path) and ord_item.get("button_name"):
-                download_order_pdf(session, status_url, form_tokens, ord_item["button_name"], pdf_path)
+                downloaded_now = download_order_pdf(session, status_url, form_tokens, ord_item["button_name"], pdf_path)
             
             has_pdf = os.path.exists(pdf_path)
             if has_pdf:
+                if downloaded_now and shard_pdf_dir:
+                    os.makedirs(shard_pdf_dir, exist_ok=True)
+                    shutil.copy2(pdf_path, os.path.join(shard_pdf_dir, pdf_fname))
                 extracted_text = extract_pdf_text(pdf_path)
             elif ord_item.get("button_name"):
                 failed_order_keys.add(ord_item["key"])
@@ -1329,10 +1341,14 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
             pdf_fname = f"{case_code}_{case_no}_{case_year}_Judgment_{safe_jdg_no}_{safe_jdg_dt or jdg_idx + 1}.pdf"
             pdf_path = os.path.join(PDF_DIR, pdf_fname)
             extracted_text = ""
+            downloaded_now = False
             if not os.path.exists(pdf_path) and jdg.get("button_name"):
-                download_order_pdf(session, status_url, form_tokens, jdg["button_name"], pdf_path)
+                downloaded_now = download_order_pdf(session, status_url, form_tokens, jdg["button_name"], pdf_path)
             has_pdf = os.path.exists(pdf_path)
             if has_pdf:
+                if downloaded_now and shard_pdf_dir:
+                    os.makedirs(shard_pdf_dir, exist_ok=True)
+                    shutil.copy2(pdf_path, os.path.join(shard_pdf_dir, pdf_fname))
                 extracted_text = extract_pdf_text(pdf_path)
             elif jdg.get("button_name"):
                 failed_jdg_keys.add(jdg["key"])
@@ -1380,6 +1396,105 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
 
     return new_updates, updated_snap
 
+def merge_shards_and_publish(args, rolling_min_date, run_start_ts):
+    """Merge sharded scan JSON outputs, update stores, and run compliance pruning."""
+    shard_paths = []
+    for pattern in (args.merge_shards or []):
+        matched = sorted(glob.glob(pattern))
+        shard_paths.extend(matched if matched else ([pattern] if os.path.exists(pattern) else []))
+
+    # Deduplicate preserving order
+    seen_paths = set()
+    unique_paths = []
+    for p in shard_paths:
+        ap = os.path.abspath(p)
+        if ap not in seen_paths and os.path.exists(ap):
+            seen_paths.add(ap)
+            unique_paths.append(ap)
+
+    if not unique_paths:
+        print("Error: No shard JSON files found to merge.")
+        sys.exit(1)
+
+    case_urls = fetch_supabase_extra_case_urls(load_case_urls())
+    assistants_db = load_assistants_db()
+    snapshots = load_snapshots()
+    existing_updates = load_existing_updates(min_date=args.min_date)
+    updates_map = {u["id"]: u for u in existing_updates}
+
+    total_selected = 0
+    total_scanned = 0
+    total_errors = 0
+    total_new = 0
+    max_shard_duration = 0.0
+
+    for spath in unique_paths:
+        with open(spath, 'r', encoding='utf-8') as f:
+            payload = json.load(f)
+        shard_snaps = payload.get("snapshots") or {}
+        shard_upds = payload.get("updates") or []
+        stats = payload.get("stats") or {}
+
+        for ckey, snap in shard_snaps.items():
+            snapshots[ckey] = snap
+
+        for upd in shard_upds:
+            uid = upd.get("id")
+            if uid and uid not in updates_map:
+                updates_map[uid] = upd
+                existing_updates.append(upd)
+                total_new += 1
+
+        total_selected += int(stats.get("cases_selected", 0))
+        total_scanned += int(stats.get("cases_scanned", 0))
+        total_errors += int(stats.get("errors", 0))
+        try:
+            max_shard_duration = max(max_shard_duration, float(stats.get("duration_seconds", 0.0)))
+        except Exception:
+            pass
+
+    print(f"Merged {len(unique_paths)} shard(s): scanned={total_scanned}/{total_selected}, errors={total_errors}, new_updates={total_new}")
+
+    if total_selected > 0 and total_scanned == 0:
+        print("Error: Zero cases succeeded across all shards; aborting publish to preserve last valid state.")
+        sys.exit(1)
+
+    for upd in existing_updates:
+        if not upd.get("dealing_assistant"):
+            upd["dealing_assistant"] = resolve_assistant_name(
+                assistants_db, upd.get("case_no"), upd.get("case_year"), upd.get("case_key")
+            )
+
+    existing_updates = filter_post_baseline_updates(existing_updates, min_date=args.min_date)
+    existing_updates.sort(key=lambda u: str(u.get("detected_at") or ""), reverse=True)
+    existing_updates = existing_updates[:300]
+
+    if len(case_urls) > 100:
+        snapshots = {k: v for k, v in snapshots.items() if k in case_urls}
+
+    duration_sec = round(max_shard_duration or (time.time() - run_start_ts), 1)
+    now_ist = datetime.now(IST)
+    meta = {
+        "baseline_epoch": BASELINE_EPOCH,
+        "baseline_mode": "rolling",
+        "rolling_baseline_at": now_ist.isoformat(),
+        "min_date": rolling_min_date,
+        "last_updated_at": now_ist.isoformat(),
+        "last_updated_ist": now_ist.strftime("%d %b %Y, %I:%M %p IST"),
+        "cases_scanned": total_scanned,
+        "total_cases": len(case_urls),
+        "snapshots_count": len(snapshots),
+        "new_updates_added": total_new,
+        "total_updates": len(existing_updates),
+        "duration_seconds": duration_sec,
+        "status": "completed"
+    }
+    save_snapshots(snapshots)
+    save_updates(existing_updates, meta=meta, min_date=args.min_date)
+    prune_completed_compliances()
+    print(f"\nMerge & publish complete! Scanned: {total_scanned}/{total_selected}. Snapshots stored: {len(snapshots)}. Added {total_new} new update(s). Errors: {total_errors}.")
+
+
 def main():
     run_start_ts = time.time()
     parser = argparse.ArgumentParser(description="Patna High Court Case Status Monitor & Order AI")
@@ -1394,7 +1509,16 @@ def main():
     parser.add_argument('--workers', type=int, default=36, help="Concurrent worker threads (default: 36)")
     parser.add_argument('--all', action='store_true', help="Scan all mapped cases")
     parser.add_argument('--prune-only', action='store_true', help="Only run compliance 15-day auto-pruning maintenance and exit")
+    parser.add_argument('--shards', type=int, default=1, help="Total parallel shard count (default: 1)")
+    parser.add_argument('--shard-index', type=int, default=0, help="0-based index of this shard")
+    parser.add_argument('--shard-out', type=str, help="Write shard scan output JSON here instead of modifying shared repo stores")
+    parser.add_argument('--shard-pdf-dir', type=str, help="Copy newly downloaded PDFs into this staging directory for artifact upload")
+    parser.add_argument('--merge-shards', nargs='+', help="Merge one or more shard JSON files and publish updated stores")
     args = parser.parse_args()
+
+    if args.shards < 1 or args.shard_index < 0 or args.shard_index >= args.shards:
+        print(f"Error: invalid shard config --shards {args.shards} --shard-index {args.shard_index}")
+        sys.exit(1)
 
     now_start_ist = datetime.now(IST)
     rolling_floor = (now_start_ist - timedelta(days=max(0, args.rolling_days))).strftime("%Y-%m-%d")
@@ -1405,11 +1529,18 @@ def main():
     print(f"Parser: {'lxml (fast)' if HAS_LXML else 'html.parser'} | Rolling Min Date: {rolling_min_date} (Reset Floor: {args.min_date})")
     print("============================================================")
 
-    # 1. Always run remote compliance 15-day pruning maintenance
-    prune_completed_compliances()
-    if args.prune_only:
-        print("Prune-only mode complete.")
+    if args.merge_shards:
+        merge_shards_and_publish(args, rolling_min_date, run_start_ts)
         return
+
+    is_shard_mode = bool(args.shard_out or args.shards > 1)
+
+    # 1. Run remote compliance 15-day pruning maintenance (skip in shard workers; merge job handles it once)
+    if not is_shard_mode:
+        prune_completed_compliances()
+        if args.prune_only:
+            print("Prune-only mode complete.")
+            return
 
     case_urls = fetch_supabase_extra_case_urls(load_case_urls())
     cases_db = load_cases_db()
@@ -1453,6 +1584,14 @@ def main():
         else:
             print(f"Error: {args.single_case} not found in shared/case_urls.js")
             sys.exit(1)
+    elif args.shards > 1:
+        # Consistent per-key hashing ensures strictly disjoint, non-shifting shard slices
+        all_keys = sorted(case_urls.keys())
+        if not args.all and args.limit:
+            all_keys = all_keys[:args.limit]
+        for k in all_keys:
+            if (zlib.crc32(k.encode('utf-8')) % args.shards) == args.shard_index:
+                cases_to_scan.append((k, case_urls[k]))
     else:
         priority_keys = [k for k in load_priority_case_keys(existing_updates) if k in case_urls]
         priority_set = set(priority_keys)
@@ -1465,7 +1604,8 @@ def main():
         for k in selected_keys:
             cases_to_scan.append((k, case_urls[k]))
 
-    print(f"Selected {len(cases_to_scan)} cases to scan out of {len(case_urls)} total mapped cases (Workers: {args.workers}, Baseline Init: {args.init_snapshots}).")
+    shard_info = f" | Shard {args.shard_index}/{args.shards}" if args.shards > 1 else ""
+    print(f"Selected {len(cases_to_scan)} cases to scan out of {len(case_urls)} total mapped cases (Workers: {args.workers}, Baseline Init: {args.init_snapshots}{shard_info}).")
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from requests.adapters import HTTPAdapter
@@ -1478,6 +1618,8 @@ def main():
     completed_count = 0
     success_count = 0
     error_count = 0
+    shard_snapshots = {}
+    shard_updates = []
     save_every = 2000 if len(cases_to_scan) > 1000 else 50
     quiet_progress = len(cases_to_scan) > 200
 
@@ -1486,7 +1628,7 @@ def main():
         if s is None:
             s = requests.Session()
             s.headers.update(HEADERS)
-            retry = Retry(total=2, backoff_factor=0.3, status_forcelist=[500, 502, 503, 504])
+            retry = Retry(total=2, connect=2, read=1, status=2, backoff_factor=0.4, status_forcelist=[500, 502, 503, 504])
             adapter = HTTPAdapter(pool_connections=2, pool_maxsize=2, max_retries=retry)
             s.mount('https://', adapter)
             s.mount('http://', adapter)
@@ -1504,7 +1646,8 @@ def main():
                 args.api_key, assistants_db=assistants_db,
                 init_snapshots=args.init_snapshots,
                 recent_days=args.recent_days,
-                min_date=rolling_min_date
+                min_date=rolling_min_date,
+                shard_pdf_dir=args.shard_pdf_dir
             )
             return ckey, updates, new_snap, is_initial, None
         except Exception as exc:
@@ -1525,6 +1668,8 @@ def main():
             success_count += 1
             with lock:
                 snapshots[ckey] = new_snap
+                if is_shard_mode:
+                    shard_snapshots[ckey] = new_snap
 
                 if args.init_snapshots and is_initial:
                     if not quiet_progress or completed_count % 250 == 0 or completed_count == len(cases_to_scan):
@@ -1535,21 +1680,42 @@ def main():
                         if upd["id"] not in updates_map:
                             updates_map[upd["id"]] = upd
                             existing_updates.insert(0, upd)
+                            if is_shard_mode:
+                                shard_updates.append(upd)
                             total_new += 1
                             new_for_case += 1
                             print(f"  + NEW: [{ckey}] {upd['title']}")
                     if not quiet_progress or new_for_case > 0 or completed_count % 250 == 0 or completed_count == len(cases_to_scan):
                         print(f"[{completed_count}/{len(cases_to_scan)}] Elapsed {round(time.time()-run_start_ts,1)}s | {ckey} (+{new_for_case}, total new: {total_new})")
 
-                if completed_count % save_every == 0:
+                if not is_shard_mode and completed_count % save_every == 0:
                     save_snapshots(snapshots)
                     save_updates(existing_updates[:300], min_date=args.min_date)
+
+    duration_sec = round(time.time() - run_start_ts, 1)
+
+    if args.shard_out:
+        shard_payload = {
+            "snapshots": shard_snapshots,
+            "updates": shard_updates,
+            "stats": {
+                "shard_index": args.shard_index,
+                "shards": args.shards,
+                "cases_selected": len(cases_to_scan),
+                "cases_scanned": success_count,
+                "errors": error_count,
+                "new_updates_added": total_new,
+                "duration_seconds": duration_sec,
+            }
+        }
+        atomic_write_json(args.shard_out, shard_payload, ensure_ascii=False)
+        print(f"\nShard {args.shard_index}/{args.shards} done in {duration_sec}s! Scanned: {success_count}/{len(cases_to_scan)}. New updates: {total_new}. Errors: {error_count}.")
+        return
 
     if args.all and len(case_urls) > 100:
         snapshots = {k: v for k, v in snapshots.items() if k in case_urls}
 
     existing_updates = existing_updates[:300]
-    duration_sec = round(time.time() - run_start_ts, 1)
     now_ist = datetime.now(IST)
     meta = {
         "baseline_epoch": BASELINE_EPOCH,

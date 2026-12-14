@@ -213,11 +213,22 @@
   async function fetchGithubFileText(path) {
     const token = getSyncToken();
     const url = `https://api.github.com/repos/${REPO}/contents/${path}?ref=${BRANCH}&t=${Date.now()}`;
-    const res = await fetch(url, {
+    let res = await fetch(url, {
       cache: 'no-store',
       headers: ghHeaders(token, { 'Accept': 'application/vnd.github.raw+json' })
     });
-    if (!res.ok) throw new Error(`GitHub contents ${res.status}`);
+    if ((res.status === 401 || res.status === 403) && token) {
+      res = await fetch(url, {
+        cache: 'no-store',
+        headers: { 'Accept': 'application/vnd.github.raw+json' }
+      });
+    }
+    if (!res.ok) {
+      const rawUrl = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${path}?t=${Date.now()}`;
+      const rawRes = await fetch(rawUrl, { cache: 'no-store' });
+      if (rawRes.ok) return await rawRes.text();
+      throw new Error(`GitHub contents ${res.status}`);
+    }
     return await res.text();
   }
 

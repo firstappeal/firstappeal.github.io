@@ -21,9 +21,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  monitor-case-updates:
+  scan-shards:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python Dependencies
+        run: |
+          pip install --quiet requests lxml beautifulsoup4 PyMuPDF urllib3
+
+      - name: Run Sharded Case Status & Order AI Scan (${{ matrix.shard }}/8)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          EXTRA_FLAGS=""
+          if [ "${{ github.event.inputs.init_snapshots || 'false' }}" = "true" ]; then
+            EXTRA_FLAGS="--init-snapshots"
+          fi
+          python -u scripts/scan_case_updates.py --all --shards 8 --shard-index ${{ matrix.shard }} --workers 50 --rolling-days 2 --shard-out /tmp/shard_${{ matrix.shard }}.json --shard-pdf-dir /tmp/shard_pdfs_${{ matrix.shard }} $EXTRA_FLAGS
+
+      - name: Upload Shard Output & New Order PDFs
+        uses: actions/upload-artifact@v4
+        with:
+          name: case-updates-shard-${{ matrix.shard }}
+          path: |
+            /tmp/shard_${{ matrix.shard }}.json
+            /tmp/shard_pdfs_${{ matrix.shard }}
+          retention-days: 1
+          if-no-files-found: ignore
+
+  merge-and-publish:
+    needs: scan-shards
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
 
@@ -40,15 +83,18 @@ jobs:
         run: |
           pip install --quiet requests lxml beautifulsoup4 PyMuPDF urllib3
 
-      - name: Run Full-Database Case Status Monitor, Gemini Order AI & Prune Compliances
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Download All Shard Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: case-updates-shard-*
+          path: /tmp/shards
+          merge-multiple: true
+
+      - name: Merge Shards, Copy Order PDFs & Prune Compliances
         run: |
-          if [ "${{ github.event.inputs.init_snapshots || 'false' }}" = "true" ]; then
-            python -u scripts/scan_case_updates.py --all --workers 50 --init-snapshots
-          else
-            python -u scripts/scan_case_updates.py --all --workers 50 --rolling-days 2
-          fi
+          mkdir -p case_updates/orders_pdf
+          find /tmp/shards -type f -name '*.pdf' -exec cp -f {} case_updates/orders_pdf/ \;
+          python -u scripts/scan_case_updates.py --merge-shards /tmp/shards/shard_*.json --rolling-days 2
 
       - name: Commit & Push Case Updates & Pruned Compliances
         run: |
@@ -59,6 +105,11 @@ jobs:
             echo "No changes in case updates or compliances to commit."
           else
             git commit -m "Auto-update: Daily case status, orders and compliances [skip ci]"
-            git pull --rebase origin main || { git rebase --abort || true; git pull --ff-only origin main || exit 1; }
-            git push origin main
+            for attempt in 1 2 3; do
+              git pull --rebase origin main || { git rebase --abort || true; git pull --ff-only origin main || exit 1; }
+              if git push origin main; then
+                break
+              fi
+              sleep 3
+            done
           fi

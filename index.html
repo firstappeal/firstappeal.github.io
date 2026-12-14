@@ -489,6 +489,7 @@
         if (!runner || !btn || dashboardPolling) return;
         dashboardPolling = true;
         updateDashboardScanUI(run);
+        let failedRunHtml = '';
         try {
           const completed = await runner.pollRunUntilComplete(run && run.id, {
             intervalMs: 10000,
@@ -499,6 +500,9 @@
             if (fresh && fresh.meta) window.CASE_UPDATES_META = fresh.meta;
             if (fresh && Array.isArray(fresh.data)) window.CASE_UPDATES_DATA = fresh.data;
             if (fresh && Array.isArray(fresh.compliances)) window.COMPLIANCES_DATA = fresh.compliances;
+          } else if (completed) {
+            const runUrl = completed.html_url || runner.actionsPageUrl;
+            failedRunHtml = `<span style="color:#b45309;"><strong>Last scan ended with status: ${esc(completed.conclusion || 'unknown')}</strong></span> &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#6d28d9;text-decoration:underline;">Inspect GitHub Actions Run</a>`;
           }
         } catch (e) {
           console.warn('Dashboard run tracking error:', e);
@@ -506,7 +510,11 @@
           dashboardPolling = false;
           btn.disabled = false;
           btn.innerHTML = '<i class="fa-solid fa-play"></i> Run Scan Now';
-          renderCaseUpdatesAlerts();
+          await renderCaseUpdatesAlerts();
+          if (failedRunHtml) {
+            const subtitleEl = document.getElementById('caseUpdatesSubtitle');
+            if (subtitleEl) subtitleEl.innerHTML = failedRunHtml;
+          }
         }
       }
 
