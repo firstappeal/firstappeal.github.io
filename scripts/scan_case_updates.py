@@ -1671,13 +1671,58 @@ def main():
     budget_info = f" | Max Budget: {args.max_minutes}m" if args.max_minutes > 0 else ""
     print(f"Selected {len(cases_to_scan)} cases to scan out of {len(case_urls)} total mapped cases (Workers: {args.workers}, Delay: {args.delay_min}-{args.delay_max}s, Baseline Init: {args.init_snapshots}{shard_info}{budget_info}).")
 
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from concurrent.futures import ThreadPoolExecutor, as_completed, FIRST_COMPLETED, wait
     from requests.adapters import HTTPAdapter
     from urllib3.util.retry import Retry
+    import urllib3.util.connection as urllib3_conn_util
+    import urllib3.connection as urllib3_conn_mod
+    import socket
     import threading
 
     lock = threading.Lock()
     thread_local = threading.local()
+
+    def discover_phc_ips():
+        """Discover reachable IPv4 backends for patnahighcourt.gov.in to balance load 50/50 across servers."""
+        ips = []
+        try:
+            infos = socket.getaddrinfo('patnahighcourt.gov.in', 443, socket.AF_INET, socket.SOCK_STREAM)
+            for info in infos:
+                ip = info[4][0]
+                if ip not in ips:
+                    ips.append(ip)
+        except Exception:
+            pass
+        if len(ips) < 2:
+            for candidate in ('117.244.242.24', '164.100.130.28'):
+                if candidate not in ips:
+                    try:
+                        with socket.create_connection((candidate, 443), timeout=3):
+                            ips.append(candidate)
+                    except Exception:
+                        pass
+        return ips
+
+    phc_ips = discover_phc_ips() if args.workers > 1 else []
+    if len(phc_ips) > 1:
+        print(f"  [Dual-Server Balance] Distributing {args.workers} workers across {len(phc_ips)} Patna HC servers: {', '.join(phc_ips)}")
+        _orig_create_connection = urllib3_conn_util.create_connection
+
+        def _balanced_create_connection(address, *cargs, **ckwargs):
+            host, port = address
+            pinned = getattr(thread_local, 'pinned_ip', None)
+            if pinned and host == 'patnahighcourt.gov.in':
+                try:
+                    return _orig_create_connection((pinned, port), *cargs, **ckwargs)
+                except Exception:
+                    thread_local.pinned_ip = None
+            return _orig_create_connection(address, *cargs, **ckwargs)
+
+        urllib3_conn_util.create_connection = _balanced_create_connection
+        if hasattr(urllib3_conn_mod, 'create_connection'):
+            urllib3_conn_mod.create_connection = _balanced_create_connection
+
+    worker_counter = 0
     total_new = 0
     completed_count = 0
     success_count = 0
@@ -1685,7 +1730,7 @@ def main():
     consecutive_errors = 0
     shard_snapshots = {}
     shard_updates = []
-    save_every = 25
+    save_every = 250 if len(cases_to_scan) > 500 else 25
     quiet_progress = len(cases_to_scan) > 200
     delay_low = max(0.0, min(args.delay_min, args.delay_max))
     delay_high = max(delay_low, args.delay_max)
@@ -1703,9 +1748,15 @@ def main():
         return s
 
     def get_thread_session():
+        nonlocal worker_counter
         s = getattr(thread_local, 'session', None)
         if s is None:
-            time.sleep(random.uniform(0.05, 0.6))
+            with lock:
+                w_idx = worker_counter
+                worker_counter += 1
+            if phc_ips:
+                thread_local.pinned_ip = phc_ips[w_idx % len(phc_ips)]
+            time.sleep(random.uniform(0.02, 0.3))
             s = make_browser_session(warm=True)
             thread_local.session = s
         return s
@@ -1741,7 +1792,7 @@ def main():
                         total_new += 1
                         new_for_case += 1
                         print(f"  + NEW: [{ckey}] {upd['title']}")
-                if not quiet_progress or new_for_case > 0 or completed_count % 25 == 0 or completed_count == len(cases_to_scan):
+                if not quiet_progress or new_for_case > 0 or completed_count % 100 == 0 or completed_count == len(cases_to_scan):
                     print(f"[{completed_count}/{len(cases_to_scan)}] Elapsed {round(time.time()-run_start_ts,1)}s | {ckey} (+{new_for_case}, total new: {total_new})")
 
             if not is_shard_mode and success_count % save_every == 0:
@@ -1783,8 +1834,6 @@ def main():
                     time.sleep(pause_s)
                     browser_session = make_browser_session(warm=True)
     else:
-        from concurrent.futures import FIRST_COMPLETED, wait
-
         def process_case(ckey, curl):
             if delay_high > 0:
                 time.sleep(random.uniform(delay_low, delay_high))
@@ -1806,6 +1855,7 @@ def main():
                 return ckey, [], None, False, exc
 
         max_inflight = max(1, args.workers)
+        cb_limit = max(25, args.workers * 2)
         pending = set()
         case_iter = iter(cases_to_scan)
         exhausted = False
@@ -1818,7 +1868,7 @@ def main():
                         print(f"\n[Budget] Soft time budget of {args.max_minutes}m reached after {completed_count}/{len(cases_to_scan)} cases. Finishing in-flight requests and saving progress.")
                         stopped_early = True
                         break
-                    if consecutive_errors >= 20:
+                    if consecutive_errors >= cb_limit:
                         print(f"\n[Circuit Breaker] {consecutive_errors} consecutive errors; stopping new requests to avoid overloading Patna High Court server and saving progress.")
                         stopped_early = True
                         break

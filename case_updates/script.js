@@ -1293,7 +1293,7 @@ Output JSON ONLY:`;
       liveSyncStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> ${run && run.status === 'queued' ? 'Queued' : 'Scanning'}${esc(timeSuffix)}`;
     }
     if (cloudLastUpdatedText) {
-      cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> <strong>${esc(stateLabel)}${esc(timeSuffix)}</strong> &bull; Full scan of all 5,719 cases (priority list first) &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:underline;">View GitHub Actions Run</a>`;
+      cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> <strong>${esc(stateLabel)}${esc(timeSuffix)}</strong> &bull; Full scan of all 5,719 cases (~45–60 min, priority list first) &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:underline;">View GitHub Actions Run</a>`;
     }
   }
 
