@@ -29,6 +29,7 @@ import time
 import zlib
 import glob
 import shutil
+import random
 import base64
 import argparse
 import tempfile
@@ -70,11 +71,36 @@ PDF_DIR = os.path.join(BASE_DIR, 'case_updates', 'orders_pdf')
 os.makedirs(PDF_DIR, exist_ok=True)
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Referer": "https://patnahighcourt.gov.in/",
-    "Origin": "https://patnahighcourt.gov.in",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+    "Accept-Language": "en-IN,en-US;q=0.9,en;q=0.8",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "same-origin",
+    "Sec-Fetch-User": "?1",
 }
+
+POST_HEADERS = {
+    **HEADERS,
+    "Origin": "https://patnahighcourt.gov.in",
+    "Content-Type": "application/x-www-form-urlencoded",
+}
+
+def warmup_browser_session(session):
+    """Visit the Patna High Court homepage once like a human user to establish session cookies."""
+    try:
+        home_headers = {**HEADERS, "Sec-Fetch-Site": "none"}
+        home_headers.pop("Referer", None)
+        resp = session.get("https://patnahighcourt.gov.in/", headers=home_headers, verify=False, timeout=(10, 20))
+        if resp.status_code == 200:
+            print(f"  [Browser Session] Warmed up homepage session (cookies: {len(session.cookies)}).")
+            time.sleep(random.uniform(0.8, 1.5))
+            return True
+    except Exception as e:
+        print(f"  [Browser Session] Homepage warmup warning: {e}")
+    return False
 
 def extract_js_json(text, var_name):
     """Extract a JSON object or array assigned to `var_name` using balanced brackets/braces."""
@@ -713,7 +739,8 @@ def download_order_pdf(session, page_url, form_tokens, button_name, output_path)
         button_name: 'VIEW'
     }
     try:
-        resp = session.post(page_url, data=post_data, headers=HEADERS, verify=False, timeout=(10, 60))
+        post_hdrs = {**POST_HEADERS, "Referer": page_url}
+        resp = session.post(page_url, data=post_data, headers=post_hdrs, verify=False, timeout=(10, 60))
         if resp.status_code == 200 and resp.content.startswith(b'%PDF'):
             with open(output_path, 'wb') as f:
                 f.write(resp.content)
@@ -1506,7 +1533,10 @@ def main():
     parser.add_argument('--test-sample', type=str, help="Path to offline HTML sample file for verification")
     parser.add_argument('--api-key', type=str, help="Google Gemini API key")
     parser.add_argument('--init-snapshots', action='store_true', help="Initialize baseline snapshots without downloading PDFs or creating events")
-    parser.add_argument('--workers', type=int, default=36, help="Concurrent worker threads (default: 36)")
+    parser.add_argument('--workers', type=int, default=1, help="Concurrent browser sessions (default: 1 = human sequential browsing)")
+    parser.add_argument('--delay-min', type=float, default=0.8, help="Minimum human-like pause in seconds between case requests (default: 0.8)")
+    parser.add_argument('--delay-max', type=float, default=2.0, help="Maximum human-like pause in seconds between case requests (default: 2.0)")
+    parser.add_argument('--max-minutes', type=float, default=0.0, help="Soft time budget in minutes; stops cleanly and saves progress when reached (0 = no limit)")
     parser.add_argument('--all', action='store_true', help="Scan all mapped cases")
     parser.add_argument('--prune-only', action='store_true', help="Only run compliance 15-day auto-pruning maintenance and exit")
     parser.add_argument('--shards', type=int, default=1, help="Total parallel shard count (default: 1)")
@@ -1603,7 +1633,8 @@ def main():
                 cases_to_scan.append((k, case_urls[k]))
 
     shard_info = f" | Shard {args.shard_index}/{args.shards}" if args.shards > 1 else ""
-    print(f"Selected {len(cases_to_scan)} cases to scan out of {len(case_urls)} total mapped cases (Workers: {args.workers}, Baseline Init: {args.init_snapshots}{shard_info}).")
+    budget_info = f" | Max Budget: {args.max_minutes}m" if args.max_minutes > 0 else ""
+    print(f"Selected {len(cases_to_scan)} cases to scan out of {len(case_urls)} total mapped cases (Workers: {args.workers}, Delay: {args.delay_min}-{args.delay_max}s, Baseline Init: {args.init_snapshots}{shard_info}{budget_info}).")
 
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from requests.adapters import HTTPAdapter
@@ -1616,79 +1647,133 @@ def main():
     completed_count = 0
     success_count = 0
     error_count = 0
+    consecutive_errors = 0
     shard_snapshots = {}
     shard_updates = []
-    save_every = 2000 if len(cases_to_scan) > 1000 else 50
+    save_every = 25
     quiet_progress = len(cases_to_scan) > 200
+    delay_low = max(0.0, min(args.delay_min, args.delay_max))
+    delay_high = max(delay_low, args.delay_max)
+    deadline_ts = (run_start_ts + args.max_minutes * 60.0) if args.max_minutes and args.max_minutes > 0 else None
+
+    def make_browser_session(warm=True):
+        s = requests.Session()
+        s.headers.update(HEADERS)
+        retry = Retry(total=1, connect=1, read=0, status=1, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
+        adapter = HTTPAdapter(pool_connections=2, pool_maxsize=2, max_retries=retry)
+        s.mount('https://', adapter)
+        s.mount('http://', adapter)
+        if warm:
+            warmup_browser_session(s)
+        return s
 
     def get_thread_session():
         s = getattr(thread_local, 'session', None)
         if s is None:
-            s = requests.Session()
-            s.headers.update(HEADERS)
-            retry = Retry(total=1, connect=1, read=0, status=1, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
-            adapter = HTTPAdapter(pool_connections=2, pool_maxsize=2, max_retries=retry)
-            s.mount('https://', adapter)
-            s.mount('http://', adapter)
+            s = make_browser_session(warm=True)
             thread_local.session = s
         return s
 
-    def process_case(ckey, curl):
-        s = get_thread_session()
-        try:
-            with lock:
-                is_initial = (ckey not in snapshots)
-                single_snap = {ckey: dict(snapshots[ckey])} if ckey in snapshots else {}
-            updates, new_snap = scan_case(
-                s, ckey, curl, cases_db, single_snap,
-                args.api_key, assistants_db=assistants_db,
-                init_snapshots=args.init_snapshots,
-                recent_days=args.recent_days,
-                min_date=rolling_min_date,
-                shard_pdf_dir=args.shard_pdf_dir
-            )
-            return ckey, updates, new_snap, is_initial, None
-        except Exception as exc:
-            return ckey, [], None, False, exc
+    def record_case_result(ckey, updates, new_snap, is_initial, err):
+        nonlocal total_new, completed_count, success_count, error_count, consecutive_errors
+        completed_count += 1
+        if err or new_snap is None:
+            error_count += 1
+            consecutive_errors += 1
+            if err and error_count <= 20:
+                print(f"[{completed_count}/{len(cases_to_scan)}] Error scanning {ckey}: {err}")
+            return False
 
-    with ThreadPoolExecutor(max_workers=args.workers) as executor:
-        futures = {executor.submit(process_case, ckey, curl): ckey for (ckey, curl) in cases_to_scan}
-        for future in as_completed(futures):
-            completed_count += 1
-            ckey, updates, new_snap, is_initial, err = future.result()
-            
-            if err or new_snap is None:
-                error_count += 1
-                if err and error_count <= 20:
-                    print(f"[{completed_count}/{len(cases_to_scan)}] Error scanning {ckey}: {err}")
-                continue
+        consecutive_errors = 0
+        success_count += 1
+        with lock:
+            snapshots[ckey] = new_snap
+            if is_shard_mode:
+                shard_snapshots[ckey] = new_snap
 
-            success_count += 1
-            with lock:
-                snapshots[ckey] = new_snap
-                if is_shard_mode:
-                    shard_snapshots[ckey] = new_snap
+            if args.init_snapshots and is_initial:
+                if not quiet_progress or completed_count % 25 == 0 or completed_count == len(cases_to_scan):
+                    print(f"[{completed_count}/{len(cases_to_scan)}] Baseline initialized ({round(time.time()-run_start_ts,1)}s).")
+            else:
+                new_for_case = 0
+                for upd in updates:
+                    if upd["id"] not in updates_map:
+                        updates_map[upd["id"]] = upd
+                        existing_updates.insert(0, upd)
+                        if is_shard_mode:
+                            shard_updates.append(upd)
+                        total_new += 1
+                        new_for_case += 1
+                        print(f"  + NEW: [{ckey}] {upd['title']}")
+                if not quiet_progress or new_for_case > 0 or completed_count % 25 == 0 or completed_count == len(cases_to_scan):
+                    print(f"[{completed_count}/{len(cases_to_scan)}] Elapsed {round(time.time()-run_start_ts,1)}s | {ckey} (+{new_for_case}, total new: {total_new})")
 
-                if args.init_snapshots and is_initial:
-                    if not quiet_progress or completed_count % 250 == 0 or completed_count == len(cases_to_scan):
-                        print(f"[{completed_count}/{len(cases_to_scan)}] Baseline initialized ({round(time.time()-run_start_ts,1)}s).")
-                else:
-                    new_for_case = 0
-                    for upd in updates:
-                        if upd["id"] not in updates_map:
-                            updates_map[upd["id"]] = upd
-                            existing_updates.insert(0, upd)
-                            if is_shard_mode:
-                                shard_updates.append(upd)
-                            total_new += 1
-                            new_for_case += 1
-                            print(f"  + NEW: [{ckey}] {upd['title']}")
-                    if not quiet_progress or new_for_case > 0 or completed_count % 250 == 0 or completed_count == len(cases_to_scan):
-                        print(f"[{completed_count}/{len(cases_to_scan)}] Elapsed {round(time.time()-run_start_ts,1)}s | {ckey} (+{new_for_case}, total new: {total_new})")
+            if not is_shard_mode and success_count % save_every == 0:
+                save_snapshots(snapshots)
+                save_updates(existing_updates[:300], min_date=args.min_date)
+        return True
 
-                if not is_shard_mode and completed_count % save_every == 0:
-                    save_snapshots(snapshots)
-                    save_updates(existing_updates[:300], min_date=args.min_date)
+    if args.workers <= 1:
+        browser_session = make_browser_session(warm=True)
+        for idx, (ckey, curl) in enumerate(cases_to_scan):
+            if deadline_ts and time.time() >= deadline_ts:
+                print(f"\n[Budget] Soft time budget of {args.max_minutes}m reached after {completed_count}/{len(cases_to_scan)} cases. Saving progress cleanly.")
+                break
+            if consecutive_errors >= 12:
+                print(f"\n[Circuit Breaker] {consecutive_errors} consecutive errors; stopping early to avoid overloading Patna High Court server and saving progress.")
+                break
+            if idx > 0 and delay_high > 0:
+                time.sleep(random.uniform(delay_low, delay_high))
+
+            is_initial = (ckey not in snapshots)
+            single_snap = {ckey: dict(snapshots[ckey])} if ckey in snapshots else {}
+            try:
+                updates, new_snap = scan_case(
+                    browser_session, ckey, curl, cases_db, single_snap,
+                    args.api_key, assistants_db=assistants_db,
+                    init_snapshots=args.init_snapshots,
+                    recent_days=args.recent_days,
+                    min_date=rolling_min_date,
+                    shard_pdf_dir=args.shard_pdf_dir
+                )
+                ok = record_case_result(ckey, updates, new_snap, is_initial, None)
+            except Exception as exc:
+                ok = record_case_result(ckey, [], None, is_initial, exc)
+
+            if not ok:
+                if consecutive_errors in (3, 6, 9):
+                    pause_s = 10.0 if consecutive_errors == 3 else 25.0
+                    print(f"  [Backoff] {consecutive_errors} consecutive errors; pausing {pause_s:.0f}s and refreshing browser session...")
+                    time.sleep(pause_s)
+                    browser_session = make_browser_session(warm=True)
+    else:
+        def process_case(ckey, curl):
+            if deadline_ts and time.time() >= deadline_ts:
+                return ckey, [], None, False, RuntimeError("Time budget reached")
+            if delay_high > 0:
+                time.sleep(random.uniform(delay_low, delay_high))
+            s = get_thread_session()
+            try:
+                with lock:
+                    is_initial = (ckey not in snapshots)
+                    single_snap = {ckey: dict(snapshots[ckey])} if ckey in snapshots else {}
+                updates, new_snap = scan_case(
+                    s, ckey, curl, cases_db, single_snap,
+                    args.api_key, assistants_db=assistants_db,
+                    init_snapshots=args.init_snapshots,
+                    recent_days=args.recent_days,
+                    min_date=rolling_min_date,
+                    shard_pdf_dir=args.shard_pdf_dir
+                )
+                return ckey, updates, new_snap, is_initial, None
+            except Exception as exc:
+                return ckey, [], None, False, exc
+
+        with ThreadPoolExecutor(max_workers=args.workers) as executor:
+            futures = {executor.submit(process_case, ckey, curl): ckey for (ckey, curl) in cases_to_scan}
+            for future in as_completed(futures):
+                ckey, updates, new_snap, is_initial, err = future.result()
+                record_case_result(ckey, updates, new_snap, is_initial, err)
 
     duration_sec = round(time.time() - run_start_ts, 1)
 
@@ -1709,6 +1794,10 @@ def main():
         atomic_write_json(args.shard_out, shard_payload, ensure_ascii=False)
         print(f"\nShard {args.shard_index}/{args.shards} done in {duration_sec}s! Scanned: {success_count}/{len(cases_to_scan)}. New updates: {total_new}. Errors: {error_count}.")
         return
+
+    if len(cases_to_scan) > 0 and success_count == 0:
+        print(f"\nAborted in {duration_sec}s: 0/{len(cases_to_scan)} cases succeeded (Errors: {error_count}). Preserving last valid snapshot/update metadata.")
+        sys.exit(1)
 
     if args.all and len(case_urls) > 100:
         snapshots = {k: v for k, v in snapshots.items() if k in case_urls}

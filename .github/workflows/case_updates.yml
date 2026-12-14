@@ -16,7 +16,7 @@ on:
         required: false
         default: 'false'
       scan_mode:
-        description: 'smart = priority + 500 oldest-scanned (~13 min); full = all ~5,719 cases'
+        description: 'smart = priority + oldest-scanned up to 25 min; full = sequential full sweep (up to 180 min)'
         required: false
         type: choice
         options:
@@ -29,56 +29,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  scan-shards:
+  monitor-case-updates:
     runs-on: ubuntu-latest
     timeout-minutes: 210
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install Python Dependencies
-        run: |
-          pip install --quiet requests lxml beautifulsoup4 PyMuPDF urllib3
-
-      - name: Run Sharded Case Status & Order AI Scan (${{ matrix.shard }}/4)
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: |
-          SCOPE_FLAGS="--all"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.scan_mode || 'smart' }}" != "full" ] && [ "${{ github.event.inputs.init_snapshots || 'false' }}" != "true" ]; then
-            SCOPE_FLAGS="--limit 500"
-          fi
-          EXTRA_FLAGS=""
-          if [ "${{ github.event.inputs.init_snapshots || 'false' }}" = "true" ]; then
-            EXTRA_FLAGS="--init-snapshots"
-          fi
-          python -u scripts/scan_case_updates.py $SCOPE_FLAGS --shards 4 --shard-index ${{ matrix.shard }} --workers 4 --rolling-days 2 --shard-out /tmp/shard_${{ matrix.shard }}.json --shard-pdf-dir /tmp/shard_pdfs_${{ matrix.shard }} $EXTRA_FLAGS
-
-      - name: Upload Shard Output & New Order PDFs
-        uses: actions/upload-artifact@v4
-        with:
-          name: case-updates-shard-${{ matrix.shard }}
-          path: |
-            /tmp/shard_${{ matrix.shard }}.json
-            /tmp/shard_pdfs_${{ matrix.shard }}
-          retention-days: 1
-          if-no-files-found: ignore
-
-  merge-and-publish:
-    needs: scan-shards
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     permissions:
       contents: write
 
@@ -95,18 +48,19 @@ jobs:
         run: |
           pip install --quiet requests lxml beautifulsoup4 PyMuPDF urllib3
 
-      - name: Download All Shard Artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: case-updates-shard-*
-          path: /tmp/shards
-          merge-multiple: true
-
-      - name: Merge Shards, Copy Order PDFs & Prune Compliances
+      - name: Run Human-Paced Case Status Monitor & Gemini Order AI
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          mkdir -p case_updates/orders_pdf
-          find /tmp/shards -type f -name '*.pdf' -exec cp -f {} case_updates/orders_pdf/ \;
-          python -u scripts/scan_case_updates.py --merge-shards /tmp/shards/shard_*.json --rolling-days 2
+          SCOPE_FLAGS="--all --max-minutes 180"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.scan_mode || 'smart' }}" != "full" ] && [ "${{ github.event.inputs.init_snapshots || 'false' }}" != "true" ]; then
+            SCOPE_FLAGS="--limit 150 --max-minutes 25"
+          fi
+          EXTRA_FLAGS=""
+          if [ "${{ github.event.inputs.init_snapshots || 'false' }}" = "true" ]; then
+            EXTRA_FLAGS="--init-snapshots"
+          fi
+          python -u scripts/scan_case_updates.py $SCOPE_FLAGS --workers 1 --delay-min 0.8 --delay-max 2.0 --rolling-days 2 $EXTRA_FLAGS
 
       - name: Commit & Push Case Updates & Pruned Compliances
         run: |
