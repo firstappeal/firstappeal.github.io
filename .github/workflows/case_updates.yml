@@ -15,6 +15,14 @@ on:
         description: 'Recapture baseline snapshots only without creating update events (true/false)'
         required: false
         default: 'false'
+      scan_mode:
+        description: 'smart = priority + 500 oldest-scanned (~13 min); full = all ~5,719 cases'
+        required: false
+        type: choice
+        options:
+          - smart
+          - full
+        default: smart
 
 concurrency:
   group: case-updates-monitor
@@ -23,11 +31,11 @@ concurrency:
 jobs:
   scan-shards:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 210
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3]
 
     steps:
       - name: Checkout Repository
@@ -42,15 +50,19 @@ jobs:
         run: |
           pip install --quiet requests lxml beautifulsoup4 PyMuPDF urllib3
 
-      - name: Run Sharded Case Status & Order AI Scan (${{ matrix.shard }}/8)
+      - name: Run Sharded Case Status & Order AI Scan (${{ matrix.shard }}/4)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
+          SCOPE_FLAGS="--all"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.scan_mode || 'smart' }}" != "full" ] && [ "${{ github.event.inputs.init_snapshots || 'false' }}" != "true" ]; then
+            SCOPE_FLAGS="--limit 500"
+          fi
           EXTRA_FLAGS=""
           if [ "${{ github.event.inputs.init_snapshots || 'false' }}" = "true" ]; then
             EXTRA_FLAGS="--init-snapshots"
           fi
-          python -u scripts/scan_case_updates.py --all --shards 8 --shard-index ${{ matrix.shard }} --workers 50 --rolling-days 2 --shard-out /tmp/shard_${{ matrix.shard }}.json --shard-pdf-dir /tmp/shard_pdfs_${{ matrix.shard }} $EXTRA_FLAGS
+          python -u scripts/scan_case_updates.py $SCOPE_FLAGS --shards 4 --shard-index ${{ matrix.shard }} --workers 4 --rolling-days 2 --shard-out /tmp/shard_${{ matrix.shard }}.json --shard-pdf-dir /tmp/shard_pdfs_${{ matrix.shard }} $EXTRA_FLAGS
 
       - name: Upload Shard Output & New Order PDFs
         uses: actions/upload-artifact@v4

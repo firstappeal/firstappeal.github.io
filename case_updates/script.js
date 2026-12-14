@@ -1293,7 +1293,7 @@ Output JSON ONLY:`;
       liveSyncStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> ${run && run.status === 'queued' ? 'Queued' : 'Scanning'}${esc(timeSuffix)}`;
     }
     if (cloudLastUpdatedText) {
-      cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> <strong>${esc(stateLabel)}${esc(timeSuffix)}</strong> &bull; Usually takes ~8–10 min &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:underline;">View GitHub Actions Run</a>`;
+      cloudLastUpdatedText.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:#c4b5fd;"></i> <strong>${esc(stateLabel)}${esc(timeSuffix)}</strong> &bull; Usually takes ~12–15 min &bull; <a href="${esc(runUrl)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:underline;">View GitHub Actions Run</a>`;
     }
   }
 
@@ -1368,7 +1368,7 @@ Output JSON ONLY:`;
         if (res.alreadyRunning) {
           showToast('A cloud case scan is already running — tracking progress.', 'info');
         } else {
-          showToast('Cloud Case Status & Order AI scan started on GitHub Actions (~8–10 min).', 'success');
+          showToast('Cloud Case Status & Order AI scan started on GitHub Actions (~12–15 min).', 'success');
         }
         trackCloudRun(res.run);
       } catch (err) {

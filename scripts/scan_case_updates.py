@@ -713,7 +713,7 @@ def download_order_pdf(session, page_url, form_tokens, button_name, output_path)
         button_name: 'VIEW'
     }
     try:
-        resp = session.post(page_url, data=post_data, headers=HEADERS, verify=False, timeout=(10, 45))
+        resp = session.post(page_url, data=post_data, headers=HEADERS, verify=False, timeout=(10, 60))
         if resp.status_code == 200 and resp.content.startswith(b'%PDF'):
             with open(output_path, 'wb') as f:
                 f.write(resp.content)
@@ -1157,7 +1157,7 @@ def scan_case(session, case_key, status_url, cases_db, snapshots, api_key=None, 
             html_text = f.read()
     else:
         try:
-            resp = session.get(status_url, headers=HEADERS, verify=False, timeout=(10, 45))
+            resp = session.get(status_url, headers=HEADERS, verify=False, timeout=(10, 60))
             if resp.status_code == 200:
                 html_text = resp.text
             else:
@@ -1584,14 +1584,6 @@ def main():
         else:
             print(f"Error: {args.single_case} not found in shared/case_urls.js")
             sys.exit(1)
-    elif args.shards > 1:
-        # Consistent per-key hashing ensures strictly disjoint, non-shifting shard slices
-        all_keys = sorted(case_urls.keys())
-        if not args.all and args.limit:
-            all_keys = all_keys[:args.limit]
-        for k in all_keys:
-            if (zlib.crc32(k.encode('utf-8')) % args.shards) == args.shard_index:
-                cases_to_scan.append((k, case_urls[k]))
     else:
         priority_keys = [k for k in load_priority_case_keys(existing_updates) if k in case_urls]
         priority_set = set(priority_keys)
@@ -1601,8 +1593,14 @@ def main():
         )
         ordered_keys = priority_keys + rest_keys
         selected_keys = ordered_keys if args.all else ordered_keys[:args.limit]
-        for k in selected_keys:
-            cases_to_scan.append((k, case_urls[k]))
+        if args.shards > 1:
+            # Consistent per-key hashing ensures strictly disjoint, non-shifting shard slices
+            for k in selected_keys:
+                if (zlib.crc32(k.encode('utf-8')) % args.shards) == args.shard_index:
+                    cases_to_scan.append((k, case_urls[k]))
+        else:
+            for k in selected_keys:
+                cases_to_scan.append((k, case_urls[k]))
 
     shard_info = f" | Shard {args.shard_index}/{args.shards}" if args.shards > 1 else ""
     print(f"Selected {len(cases_to_scan)} cases to scan out of {len(case_urls)} total mapped cases (Workers: {args.workers}, Baseline Init: {args.init_snapshots}{shard_info}).")
@@ -1628,7 +1626,7 @@ def main():
         if s is None:
             s = requests.Session()
             s.headers.update(HEADERS)
-            retry = Retry(total=2, connect=2, read=1, status=2, backoff_factor=0.4, status_forcelist=[500, 502, 503, 504])
+            retry = Retry(total=1, connect=1, read=0, status=1, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
             adapter = HTTPAdapter(pool_connections=2, pool_maxsize=2, max_retries=retry)
             s.mount('https://', adapter)
             s.mount('http://', adapter)
