@@ -35,14 +35,13 @@
         </div>
       </div>
       <div class="nav-actions">
-        <button type="button" class="btn btn-warning" onclick="openUpdateJudgesModal()" title="उच्च न्यायालय की वेबसाइट से जजों की सूची अपडेट करें">⚖️ जज लिस्ट अपडेट</button>
-        <a href="assistants.html" class="btn btn-success" style="text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 4px;" title="सहायक आवंटन प्रबंधित करें">🧑‍💼 सहायक आवंटन</a>
-        <button type="button" class="btn btn-info" onclick="openSearchModal()" title="पुराने मामलों का इतिहास खोजें">🔍 इतिहास खोजें</button>
-        <button type="button" class="btn btn-info" onclick="viewCloudLists()" title="सहेजी गई वाद सूची लोड करें">📂 लोड करें</button>
-        <button type="button" class="btn btn-success" onclick="saveToCloud()" title="वर्तमान वाद सूची सहेजें">💾 सूची सहेजें</button>
-        <button type="button" class="btn btn-danger" onclick="clearAllRows()" title="सभी पंक्तियाँ हटाएँ">🗑 साफ करें</button>
-        <button type="button" class="btn btn-primary" onclick="printShort()" title="संक्षिप्त वाद सूची प्रिंट करें">🖨 संक्षिप्त प्रिंट</button>
-        <button type="button" class="btn btn-primary" onclick="printFull()" title="पूरी वाद सूची प्रिंट करें">🖨 पूरा प्रिंट</button>
+        <button type="button" class="btn btn-warning" onclick="openUpdateJudgesModal()" title="Update judges list from Patna High Court website">⚖️ Update Judges List</button>
+        <a href="assistants.html" class="btn btn-success" style="text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 4px;" title="Manage Dealing Assistant allocation">🧑‍💼 Assistant Allocation</a>
+        <button type="button" class="btn btn-info" onclick="openSearchModal()" title="Search past case listing history">🔍 Search History</button>
+        <button type="button" class="btn btn-info" onclick="viewCloudLists()" title="Load saved cause lists">📂 Load List</button>
+        <button type="button" class="btn btn-success" onclick="saveToCloud()" title="Save current cause list">💾 Save List</button>
+        <button type="button" class="btn btn-primary" onclick="printShort()" title="Print short cause list">🖨️ Print Short</button>
+        <button type="button" class="btn btn-primary" onclick="printFull()" title="Print full cause list">🖨️ Print Full</button>
       </div>
     </header>
 
@@ -83,8 +82,8 @@
                   <span id="judgesCountBadge" class="judge-count-badge">0</span>
                 </span>
                 <div style="display: flex; gap: 6px;">
-                  <button type="button" class="btn btn-primary" style="padding: 2px 8px; font-size: 0.75rem;" onclick="openUpdateJudgesModal()">🔄 वेबसाइट से अपडेट</button>
-                  <button type="button" class="btn btn-success" style="padding: 2px 8px; font-size: 0.75rem;" onclick="addJudgePrompt()">➕ जोड़ें</button>
+                  <button type="button" class="btn btn-primary" style="padding: 2px 8px; font-size: 0.75rem;" onclick="openUpdateJudgesModal()">🔄 Update from Website</button>
+                  <button type="button" class="btn btn-success" style="padding: 2px 8px; font-size: 0.75rem;" onclick="addJudgePrompt()">➕ Add Judge</button>
                 </div>
               </h3>
               <ul id="judgesListUI" style="list-style: none; display: flex; flex-direction: column; gap: 8px; max-height: 380px; overflow-y: auto; padding-right: 4px;">
@@ -96,7 +95,7 @@
             <div>
               <h3 style="font-size: 0.9rem; font-weight: 700; color: var(--text-main); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
                 <span>आवंटन नियम (Allocation Rules)</span>
-                <button type="button" class="btn btn-success" style="padding: 2px 6px; font-size: 0.75rem;" onclick="addRuleRow()">➕ नया नियम</button>
+                <button type="button" class="btn btn-success" style="padding: 2px 6px; font-size: 0.75rem;" onclick="addRuleRow()">➕ New Rule</button>
               </h3>
               <div class="table-responsive">
                 <table class="editor-table" style="font-size: 0.8rem;">
@@ -124,10 +123,10 @@
           <h2>मुकदमा सूची (Case List)</h2>
           <div style="display: flex; gap: 10px;">
             <label class="btn btn-primary" style="cursor: pointer; margin: 0;">
-              📄 PDF से केस निकालें
+              📄 Extract Cases from PDF
               <input type="file" id="pdfUpload" accept=".pdf" style="display: none;" onchange="handlePdfUpload(event)" />
             </label>
-            <button type="button" class="btn btn-success" onclick="addNewRow()">➕ नया रो जोड़ें</button>
+            <button type="button" class="btn btn-success" onclick="addNewRow()">➕ Add New Row</button>
           </div>
         </div>
         
@@ -170,16 +169,16 @@
       
       <div style="display: flex; gap: 10px; margin-bottom: 20px;">
         <input type="text" id="searchHistoryInput" placeholder="Enter Case No. (e.g. FA/123/2023)" style="flex: 1; padding: 10px 15px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px;">
-        <button type="button" class="btn btn-primary" onclick="searchCaseHistory()" id="searchHistoryBtn">खोजें (Search)</button>
+        <button type="button" class="btn btn-primary" onclick="searchCaseHistory()" id="searchHistoryBtn">Search</button>
       </div>
 
       <div id="searchHistoryResults" style="max-height: 350px; overflow-y: auto; border: 1px solid #e0e0e0; border-radius: 6px; padding: 15px; background: #f8f9fa; display: none;">
         <!-- Results go here -->
       </div>
-      <div id="searchHistoryLoading" style="display: none; text-align: center; padding: 20px; color: #666;">खोज रहा है... (Searching...)</div>
+      <div id="searchHistoryLoading" style="display: none; text-align: center; padding: 20px; color: #666;">Searching...</div>
 
       <div style="text-align: right; margin-top: 20px;">
-        <button type="button" class="btn btn-danger" onclick="closeSearchModal()">बंद करें (Close)</button>
+        <button type="button" class="btn btn-danger" onclick="closeSearchModal()">Close</button>
       </div>
     </div>
   </div>
@@ -200,7 +199,7 @@
             </a>
           </div>
           <button type="button" id="btnLiveFetch" class="btn btn-primary" onclick="fetchJudgesFromWeb()">
-            ⚡ वेबसाइट से लाइव लोड करें (Fetch Live)
+            ⚡ Fetch Live from Website
           </button>
         </div>
 
@@ -243,16 +242,16 @@
             </p>
             <textarea id="pasteJudgeContent" rows="4" style="width: 100%; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px; font-family: monospace; font-size: 0.8rem;" placeholder="वेबपेज का HTML या टेक्स्ट यहाँ पेस्ट करें..."></textarea>
             <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-info" style="padding: 4px 12px; font-size: 0.8rem;" onclick="parsePastedJudgeContent()">🔍 पेस्ट किया हुआ डेटा पार्स करें</button>
-              <button type="button" class="btn btn-warning" style="padding: 4px 12px; font-size: 0.8rem;" onclick="restoreDefaultSittingJudges()">🔄 मूल 43 जजों की सूची पुनर्स्थापित करें</button>
+              <button type="button" class="btn btn-info" style="padding: 4px 12px; font-size: 0.8rem;" onclick="parsePastedJudgeContent()">🔍 Parse Pasted Data</button>
+              <button type="button" class="btn btn-warning" style="padding: 4px 12px; font-size: 0.8rem;" onclick="restoreDefaultSittingJudges()">🔄 Restore Default 43 Judges</button>
             </div>
           </div>
         </details>
       </div>
       <div class="custom-modal-footer">
-        <button type="button" class="btn btn-danger-outline" onclick="closeUpdateJudgesModal()">रद्द करें (Cancel)</button>
+        <button type="button" class="btn btn-danger-outline" onclick="closeUpdateJudgesModal()">Cancel</button>
         <button type="button" id="btnApplyJudges" class="btn btn-success" style="display: none;" onclick="applyFetchedJudges()">
-          💾 लागू करें और सहेजें (Apply &amp; Save)
+          💾 Apply &amp; Save
         </button>
       </div>
     </div>
@@ -302,6 +301,6 @@
   <!-- Main Script -->
     <script src="../shared/db.js?v=13"></script>
     <script src="../shared/case_urls.js?v=3"></script>
-  <script src="script.js?v=5"></script>
+  <script src="script.js?v=6"></script>
 </body>
 </html>

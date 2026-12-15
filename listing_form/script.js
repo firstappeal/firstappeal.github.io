@@ -1104,7 +1104,7 @@ async function fetchJudgesFromWeb() {
   const fetchBtn = document.getElementById('btnLiveFetch');
   if (fetchBtn) {
     fetchBtn.disabled = true;
-    fetchBtn.textContent = "⏳ कनेक्ट हो रहा है...";
+    fetchBtn.textContent = "⏳ Connecting...";
   }
   
   setJudgeFetchStatus('info', '⏳', 'उच्च न्यायालय की वेबसाइट (https://patnahighcourt.gov.in/judgel) से जजों की सूची लोड की जा रही है...');
@@ -1140,7 +1140,7 @@ async function fetchJudgesFromWeb() {
   
   if (fetchBtn) {
     fetchBtn.disabled = false;
-    fetchBtn.textContent = "⚡ वेबसाइट से लाइव लोड करें (Fetch Live)";
+    fetchBtn.textContent = "⚡ Fetch Live from Website";
   }
   
   if (fetchedHtml) {
@@ -1339,7 +1339,7 @@ async function handlePdfUpload(event) {
   try {
     if (labelBtn) {
       const fileInput = labelBtn.querySelector('input');
-      labelBtn.innerHTML = "⏳ PDF लोड हो रहा है...";
+      labelBtn.innerHTML = "⏳ Loading PDF...";
       if (fileInput) labelBtn.appendChild(fileInput);
     }
 
@@ -1355,7 +1355,7 @@ async function handlePdfUpload(event) {
       const endPage = Math.min(i + BATCH_SIZE - 1, pdf.numPages);
       if (labelBtn) {
         const fileInput = labelBtn.querySelector('input');
-        labelBtn.innerHTML = `⏳ पार्सिंग... (${i}-${endPage}/${pdf.numPages})`;
+        labelBtn.innerHTML = `⏳ Parsing... (${i}-${endPage}/${pdf.numPages})`;
         if (fileInput) labelBtn.appendChild(fileInput);
       }
       
