@@ -83,8 +83,8 @@ function fitPrintPagesToA4() {
 
     const pageWidthPx = page.offsetWidth;
     if (pageWidthPx) {
-      // A4 height 297mm minus 16mm (8mm top + 8mm bottom) = 281mm; target 262mm for printer/paper safety
-      const maxBodyPx = (pageWidthPx / 210) * 262;
+      // A4 height 297mm minus 20mm (10mm top + 10mm bottom) = 277mm; target 268mm to fill the page while preventing overflow
+      const maxBodyPx = (pageWidthPx / 210) * 268;
       if (body.scrollHeight > maxBodyPx) {
         let lo = 0.55;
         let hi = 1.0;
