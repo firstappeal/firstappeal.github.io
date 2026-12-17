@@ -213,9 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const matchType = !typeVal || r.case_type === typeVal;
       const matchYear = !yearVal || String(r.case_year) === String(yearVal);
       let matchStage = true;
-      if (stageVal === 'DEFECTS_PENDING') {
-        matchStage = Boolean(r.defects_pending && r.defects_pending !== 'None');
-      } else if (stageVal === 'LCR_PENDING') {
+      if (stageVal === 'LCR_PENDING') {
         matchStage = (r.lcr_status === 'Not Called' || r.lcr_status === 'Called' || r.lcr_status === 'Part-LCR');
       } else if (stageVal) {
         matchStage = (r.case_stage === stageVal);
@@ -223,7 +221,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Include 'fa' as alias for 'First Appeal' and 'first appeal' to support both spellings
       const caseTypeAlias = (r.case_type || '').toLowerCase().includes('first appeal') ? 'fa first appeal' : (r.case_type || '').toLowerCase();
-      const searchStr = `${caseTypeAlias} ${r.case_no} ${r.case_year} ${r.appellant} ${r.respondent} ${r.lc_court} ${r.lc_case_type} ${r.record_room_bundle_no} ${r.case_stage || ''} ${r.lcr_status || ''} ${r.defects_pending || ''} ${r.pending_ias || ''}`.toLowerCase();
+      const searchStr = `${caseTypeAlias} ${r.case_no} ${r.case_year} ${r.appellant} ${r.respondent} ${r.lc_court} ${r.lc_case_type} ${r.record_room_bundle_no} ${r.case_stage || ''} ${r.lcr_status || ''} ${r.pending_ias || ''}`.toLowerCase();
       const matchQuery = !query || searchStr.includes(query);
 
       return matchType && matchYear && matchStage && matchQuery;
@@ -284,9 +282,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (r.lcr_status) {
         const lcrCls = r.lcr_status === 'Received' ? 'lcr-ok' : 'lcr-warn';
         miniBadges.push(`<span class="cr-mini-pill ${lcrCls}">LCR: ${escapeHtml(r.lcr_status)}</span>`);
-      }
-      if (r.defects_pending && r.defects_pending !== 'None') {
-        miniBadges.push(`<span class="cr-mini-pill defect">${escapeHtml(r.defects_pending)}</span>`);
       }
       return `
       <tr>
@@ -356,7 +351,6 @@ document.addEventListener('DOMContentLoaded', () => {
       record_room_bundle_no: document.getElementById('record_room_bundle_no').value,
       case_stage: document.getElementById('case_stage')?.value || '',
       lcr_status: document.getElementById('lcr_status')?.value || '',
-      defects_pending: document.getElementById('defects_pending')?.value || 'None',
       pending_ias: document.getElementById('pending_ias')?.value.trim() || ''
     };
 
@@ -443,7 +437,6 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('record_room_bundle_no').value = record.record_room_bundle_no || '';
     if (document.getElementById('case_stage')) document.getElementById('case_stage').value = record.case_stage || '';
     if (document.getElementById('lcr_status')) document.getElementById('lcr_status').value = record.lcr_status || '';
-    if (document.getElementById('defects_pending')) document.getElementById('defects_pending').value = record.defects_pending || 'None';
     if (document.getElementById('pending_ias')) document.getElementById('pending_ias').value = record.pending_ias || '';
 
     modalTitle.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> Edit Case Record';
@@ -534,8 +527,8 @@ document.addEventListener('DOMContentLoaded', () => {
             <td><strong style="color: var(--accent-orange);">${escapeHtml(r.record_room_bundle_no)}</strong></td>
           </tr>
           <tr>
-            <td style="font-weight: bold;">Procedural Stage / LCR / Defects:</td>
-            <td>${escapeHtml(r.case_stage || 'Unspecified')} • LCR: ${escapeHtml(r.lcr_status || 'Unspecified')} • Defects: ${escapeHtml(r.defects_pending || 'None')}</td>
+            <td style="font-weight: bold;">Procedural Stage / LCR Status:</td>
+            <td>${escapeHtml(r.case_stage || 'Unspecified')} • LCR: ${escapeHtml(r.lcr_status || 'Unspecified')}</td>
           </tr>
           ${r.pending_ias ? `<tr><td style="font-weight: bold;">Pending I.A.s / Note:</td><td>${escapeHtml(r.pending_ias)}</td></tr>` : ''}
         </table>
@@ -627,7 +620,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const recordsToExport = getFilteredRecords();
     if (recordsToExport.length === 0) return alert('No matching records available to export.');
 
-    const headers = ['Case Type', 'Case No', 'Case Year', 'Appellant', 'Respondent', 'Lower Court', 'LC Case Type', 'LC Case No', 'LC Case Year', 'Date of Judgment', 'Date of Decree', 'Date of Filing FA', 'Suit Value', 'Appeal Value', 'Bundle No', 'Stage', 'LCR Status', 'Defects Pending', 'Pending IAs'];
+    const headers = ['Case Type', 'Case No', 'Case Year', 'Appellant', 'Respondent', 'Lower Court', 'LC Case Type', 'LC Case No', 'LC Case Year', 'Date of Judgment', 'Date of Decree', 'Date of Filing FA', 'Suit Value', 'Appeal Value', 'Bundle No', 'Stage', 'LCR Status', 'Pending IAs'];
     const csvCell = v => `"${String(v || '').replace(/"/g, '""')}"`;
 
     const rows = recordsToExport.map(r => [
@@ -636,7 +629,7 @@ document.addEventListener('DOMContentLoaded', () => {
       csvCell(r.lc_case_type), csvCell(r.lc_case_no), csvCell(r.lc_case_year),
       csvCell(r.date_of_judgment), csvCell(r.date_of_decree_award), csvCell(r.date_of_filing_fa),
       csvCell(r.suit_value), csvCell(r.appeal_value), csvCell(r.record_room_bundle_no),
-      csvCell(r.case_stage), csvCell(r.lcr_status), csvCell(r.defects_pending), csvCell(r.pending_ias)
+      csvCell(r.case_stage), csvCell(r.lcr_status), csvCell(r.pending_ias)
     ]);
 
     const csvText = [headers.join(','), ...rows.map(e => e.join(','))].join('\n');

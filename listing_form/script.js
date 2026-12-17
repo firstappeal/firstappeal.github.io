@@ -203,19 +203,32 @@ async function loadCaseWarningFlags() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const map = new Map();
+    const toFlagKey = (no, yr, fallbackKey = '') => {
+      const raw = (no && yr) ? `${String(no).trim()}/${String(yr).trim()}` : String(fallbackKey || '').trim();
+      return normalizeListingKey(raw).replace(/^0+(\d+\/\d{4})$/, '$1');
+    };
     const ensure = k => {
-      if (!map.has(k)) map.set(k, { overdueComp: false, pendingComp: false, defect: '', lcrPending: '', pendingIAs: '' });
+      if (!map.has(k)) map.set(k, { overdueComp: false, pendingComp: false, lcrPending: '', pendingIAs: '', newDocs: [] });
       return map.get(k);
     };
 
-    const [comps, crRows] = await Promise.all([
+    const fallbackUpdates = (typeof window !== 'undefined' && Array.isArray(window.CASE_UPDATES_DATA))
+      ? window.CASE_UPDATES_DATA
+      : (typeof CASE_UPDATES_DATA !== 'undefined' && Array.isArray(CASE_UPDATES_DATA) ? CASE_UPDATES_DATA : []);
+
+    const [comps, crRows, updates] = await Promise.all([
       window.PortalDB.getCompliances().catch(() => []),
-      window.PortalDB.getCaseRecords('case_type,case_no,case_year,appellant,respondent,data_json').catch(() => [])
+      window.PortalDB.getCaseRecords('case_type,case_no,case_year,appellant,respondent,data_json').catch(() => []),
+      typeof window.PortalDB.getCaseUpdates === 'function'
+        ? window.PortalDB.getCaseUpdates().catch(() => fallbackUpdates)
+        : Promise.resolve(fallbackUpdates)
     ]);
 
     (comps || []).forEach(c => {
       if (c.status === 'complied' || !c.case_no || !c.case_year) return;
-      const entry = ensure(`${String(c.case_no).trim()}/${String(c.case_year).trim()}`);
+      const k = toFlagKey(c.case_no, c.case_year);
+      if (!k) return;
+      const entry = ensure(k);
       const d = c.deadline ? new Date(c.deadline) : null;
       if (d && !isNaN(d.getTime()) && d < today) {
         entry.overdueComp = true;
@@ -227,15 +240,31 @@ async function loadCaseWarningFlags() {
     (crRows || []).forEach(r => {
       const dj = (r && typeof r.data_json === 'object' && r.data_json) ? r.data_json : {};
       if (!r.case_no || !r.case_year) return;
-      const def = dj.defects_pending && dj.defects_pending !== 'None' ? dj.defects_pending : '';
       const lcr = (dj.lcr_status === 'Not Called' || dj.lcr_status === 'Called' || dj.lcr_status === 'Part-LCR') ? dj.lcr_status : '';
       const ias = dj.pending_ias || '';
-      if (def || lcr || ias) {
-        const entry = ensure(`${String(r.case_no).trim()}/${String(r.case_year).trim()}`);
-        if (def) entry.defect = def;
+      if (lcr || ias) {
+        const k = toFlagKey(r.case_no, r.case_year);
+        if (!k) return;
+        const entry = ensure(k);
         if (lcr) entry.lcrPending = lcr;
         if (ias) entry.pendingIAs = ias;
       }
+    });
+
+    (updates || []).forEach(u => {
+      if (!u || u.update_type !== 'document' || u.status === 'reviewed') return;
+      const k = toFlagKey(u.case_no, u.case_year, u.case_key);
+      if (!k) return;
+      const entry = ensure(k);
+      const docType = String(u.doc_type || '').trim()
+        || String(u.title || '').replace(/^New Document Received:\s*/i, '').trim()
+        || 'Document';
+      const recDate = String(u.receiving_date || u.date_detected || (u.detected_at || '').slice(0, 10) || '').trim();
+      entry.newDocs.push({
+        docType,
+        receivingDate: recDate,
+        receivedFrom: String(u.received_from || '').trim()
+      });
     });
 
     CASE_WARNING_FLAGS = map;
@@ -263,7 +292,7 @@ function refreshRowWarnings(tr) {
   const box = tr.querySelector('.lf-warn-strip');
   const caseInp = tr.querySelector('.case-no-field');
   if (!box || !caseInp) return;
-  const key = normalizeListingKey(caseInp.value);
+  const key = normalizeListingKey(caseInp.value).replace(/^0+(\d+\/\d{4})$/, '$1');
   const f = CASE_WARNING_FLAGS.get(key);
   if (!f) {
     box.innerHTML = '';
@@ -273,8 +302,21 @@ function refreshRowWarnings(tr) {
   const pills = [];
   if (f.overdueComp) pills.push('<span class="lf-warn-pill red">Overdue Compliance</span>');
   else if (f.pendingComp) pills.push('<span class="lf-warn-pill amber">Pending Compliance</span>');
-  if (f.defect) pills.push(`<span class="lf-warn-pill red">${f.defect.replace(/</g, '&lt;')}</span>`);
-  if (f.lcrPending) pills.push(`<span class="lf-warn-pill blue">LCR: ${f.lcrPending.replace(/</g, '&lt;')}</span>`);
+  if (f.lcrPending) pills.push(`<span class="lf-warn-pill blue">LCR: ${escPrintHtml(f.lcrPending)}</span>`);
+  if (f.newDocs && f.newDocs.length) {
+    const distinctTypes = [...new Set(f.newDocs.map(d => d.docType))];
+    const label = f.newDocs.length === 1
+      ? `New Doc: ${distinctTypes[0]}`
+      : (distinctTypes.length === 1
+        ? `${f.newDocs.length} New Docs: ${distinctTypes[0]}`
+        : `${f.newDocs.length} New Docs (${distinctTypes.slice(0, 2).join(', ')}${distinctTypes.length > 2 ? ', …' : ''})`);
+    const tooltip = f.newDocs.map(d => {
+      const meta = [d.receivedFrom, d.receivingDate].filter(Boolean).join(' • ');
+      return meta ? `${d.docType} (${meta})` : d.docType;
+    }).join('\n');
+    const href = `../case_updates/index.html?filter=documents&search=${encodeURIComponent(key)}`;
+    pills.push(`<a class="lf-warn-pill green" href="${href}" target="_blank" rel="noopener noreferrer" title="${escPrintHtml(tooltip)}">${escPrintHtml(label)}</a>`);
+  }
   if (pills.length) {
     box.innerHTML = pills.join('');
     box.style.display = 'flex';

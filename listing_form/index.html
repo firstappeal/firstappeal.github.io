@@ -13,7 +13,7 @@
     body { font-family: var(--font-ui); }
   </style>
   <link rel="stylesheet" href="../shared/offline_icons.css">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -298,9 +298,12 @@
     }
   </script>
 
+  <!-- Load Case Updates Baseline Data -->
+  <script>document.write('<script src="../shared/case_updates_data.js?v=' + Date.now() + '"><\/script>');</script>
+
   <!-- Main Script -->
     <script src="../shared/db.js?v=13"></script>
     <script src="../shared/case_urls.js?v=3"></script>
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>

@@ -416,10 +416,13 @@ body {
   padding: 1px 6px;
   border-radius: 4px;
   line-height: 1.35;
+  text-decoration: none;
 }
 .lf-warn-pill.red   { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
 .lf-warn-pill.amber { background: #fef3c7; color: #b45309; border: 1px solid #fcd34d; }
 .lf-warn-pill.blue  { background: #dbeafe; color: #1d4ed8; border: 1px solid #93c5fd; }
+.lf-warn-pill.green { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
+a.lf-warn-pill:hover { filter: brightness(0.95); }
 
 @media print {
   @page {

@@ -56,6 +56,67 @@ function syncFields() {
 
     container.appendChild(clone);
   });
+
+  fitPrintPagesToA4();
+}
+
+function fitPrintPagesToA4() {
+  const pages = document.querySelectorAll('#printContainer .print-page');
+  if (!pages.length) return;
+
+  const isPreview = document.body.classList.contains('preview-active');
+
+  pages.forEach(page => {
+    const body = page.querySelector('.print-body');
+    if (!body) return;
+
+    if (!isPreview) {
+      page.style.display = 'block';
+      page.style.position = 'fixed';
+      page.style.left = '-99999px';
+      page.style.top = '0';
+      page.style.visibility = 'hidden';
+    }
+
+    page.style.setProperty('--fs', '1');
+    body.style.zoom = '';
+
+    const pageWidthPx = page.offsetWidth;
+    if (pageWidthPx) {
+      // A4 height 297mm minus 16mm (8mm top + 8mm bottom) = 281mm; target 262mm for printer/paper safety
+      const maxBodyPx = (pageWidthPx / 210) * 262;
+      if (body.scrollHeight > maxBodyPx) {
+        let lo = 0.55;
+        let hi = 1.0;
+        let best = lo;
+        for (let i = 0; i < 10; i++) {
+          const mid = (lo + hi) / 2;
+          page.style.setProperty('--fs', mid.toFixed(4));
+          if (body.scrollHeight <= maxBodyPx) {
+            best = mid;
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        page.style.setProperty('--fs', best.toFixed(4));
+
+        // Extreme-length fallback if even 0.55x font/spacing scale exceeds 262mm
+        if (body.scrollHeight > maxBodyPx) {
+          const zoomScale = Math.max(0.5, maxBodyPx / body.scrollHeight);
+          body.style.zoom = zoomScale.toFixed(4);
+        }
+      }
+    }
+
+    if (!isPreview) {
+      page.style.display = '';
+      page.style.position = '';
+      page.style.left = '';
+      page.style.top = '';
+      page.style.visibility = '';
+    }
+  });
 }
 
 let recipientCount = 1;
@@ -328,6 +389,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ── Toggle Preview mode ───────────────────────────────────────
 let previewActive = false;
+let tempPreviewForPrint = false;
 
 function togglePreview() {
   syncFields();
@@ -337,23 +399,42 @@ function togglePreview() {
   const btn = document.querySelector('.btn-preview');
   if (previewActive) {
     btn.textContent = '✏️ Edit Form';
+    fitPrintPagesToA4();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else {
     btn.textContent = '👁 Preview';
   }
 }
 
+window.addEventListener('beforeprint', () => {
+  if (!document.body.classList.contains('preview-active')) {
+    tempPreviewForPrint = true;
+    document.body.classList.add('preview-active');
+  }
+  syncFields();
+  fitPrintPagesToA4();
+});
+
+window.addEventListener('afterprint', () => {
+  if (tempPreviewForPrint && !previewActive) {
+    document.body.classList.remove('preview-active');
+  }
+  tempPreviewForPrint = false;
+});
+
 // ── Print ─────────────────────────────────────────────────────
 async function printForm() {
   syncFields();
   document.body.classList.add('preview-active');
+  fitPrintPagesToA4();
 
   setTimeout(() => {
+    fitPrintPagesToA4();
     window.print();
     if (!previewActive) {
       document.body.classList.remove('preview-active');
     }
-  }, 200);
+  }, 150);
 }
 
 function showToast(msg) {

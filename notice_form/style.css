@@ -291,17 +291,18 @@ body {
    PRINT PAGE (hidden on screen, shown when printing / preview)
    ══════════════════════════════════════════════════════════════ */
 .print-page {
+  --fs: 1;
   display: none;
   width: 210mm;
   min-height: 297mm;
   margin: 40px auto 0;
   background: #fff;
   box-shadow: 0 8px 40px rgba(0,0,0,.15);
-  padding: 20mm 20mm 20mm 25mm;
+  padding: 8mm 15mm 8mm 18mm;
   font-family: 'Noto Sans Devanagari', serif;
-  font-size: 13pt;
+  font-size: calc(12pt * var(--fs));
   color: #000;
-  line-height: 1.8;
+  line-height: calc(1.15 + 0.45 * var(--fs));
   position: relative;
 }
 
@@ -311,38 +312,38 @@ body {
 
 /* ── Print-page internals ─────────────────────────────────── */
 .pr-topleft {
-  font-size: 11pt;
+  font-size: calc(10.5pt * var(--fs));
   font-weight: bold;
-  margin-bottom: 10pt;
+  margin-bottom: calc(4pt * var(--fs));
 }
 .pr-topright {
   position: absolute;
-  top: 15mm;
-  right: 20mm;
+  top: 0;
+  right: 0;
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 11pt;
+  font-size: calc(10.5pt * var(--fs));
 }
 .pr-topright .pr-val {
   border-bottom: 1.5px dotted #000;
-  min-width: 140px;
+  min-width: 120px;
   display: inline-block;
   text-align: center;
 }
 .pr-subheader {
   text-align: center;
-  font-size: 16pt;
+  font-size: calc(15pt * var(--fs));
   font-weight: 700;
   color: #000;
-  margin-top: 10mm;
+  margin-top: calc(2mm * var(--fs));
   letter-spacing: 0.5px;
 }
 .pr-mainheader {
   text-align: center;
-  font-size: 24pt;
+  font-size: calc(21pt * var(--fs));
   font-weight: 700;
-  margin-bottom: 20pt;
+  margin-bottom: calc(10pt * var(--fs));
   line-height: 1.2;
   letter-spacing: 1px;
 }
@@ -351,22 +352,27 @@ body {
   align-items: baseline;
   gap: 6pt;
   flex-wrap: wrap;
-  margin-bottom: 8pt;
+  margin-bottom: calc(6pt * var(--fs));
 }
+.pr-seva-label { margin-top: calc(10pt * var(--fs)); margin-bottom: calc(2pt * var(--fs)); }
+.pr-patna-prefix { margin-left: 60pt; }
+.pr-decree-row { margin-top: calc(6pt * var(--fs)); }
+.pr-appellant-row { margin-top: calc(6pt * var(--fs)); }
+.pr-mahashay { margin-top: calc(10pt * var(--fs)); margin-bottom: calc(4pt * var(--fs)); }
 .pr-bold { font-weight: 700; }
-.pr-label { font-weight: 700; font-size: 13pt; }
+.pr-label { font-weight: 700; font-size: calc(12pt * var(--fs)); }
 
 .pr-dline {
   border-bottom: 1.5px dotted #000;
-  min-height: 24pt;
+  min-height: calc(20pt * var(--fs));
   display: block;
-  margin-bottom: 6pt;
+  margin-bottom: calc(4pt * var(--fs));
   padding: 0 4pt;
 }
 
 .pr-val {
   font-family: 'Noto Sans Devanagari', serif;
-  font-size: 13pt;
+  font-size: calc(12pt * var(--fs));
   color: #111;
   padding: 0 4px;
 }
@@ -375,7 +381,7 @@ body {
   border-bottom: 1.5px dotted #000;
   display: inline-block;
   padding-bottom: 1px;
-  min-height: 1.5em;
+  min-height: 1.35em;
   height: auto;
   vertical-align: bottom;
   white-space: normal;
@@ -386,8 +392,8 @@ body {
 }
 
 .pr-date-row {
-  margin: 15pt 0 10pt;
-  font-size: 13pt;
+  margin: calc(8pt * var(--fs)) 0 calc(6pt * var(--fs));
+  font-size: calc(12pt * var(--fs));
 }
 
 .pr-party-row {
@@ -395,15 +401,15 @@ body {
   align-items: baseline;
   gap: 10pt;
   border-bottom: 1.5px dotted #000;
-  margin-bottom: 10pt;
+  margin-bottom: calc(6pt * var(--fs));
   padding-bottom: 2px;
 }
 .pr-party {
   flex: 1;
-  font-size: 13pt;
+  font-size: calc(12pt * var(--fs));
 }
 .pr-party-label {
-  font-size: 11pt;
+  font-size: calc(10.5pt * var(--fs));
   color: #000;
   white-space: nowrap;
   padding-left: 8pt;
@@ -413,47 +419,53 @@ body {
 .pr-center-label {
   text-align: center;
   font-weight: 700;
-  font-size: 13pt;
-  margin: 12pt 0 8pt;
+  font-size: calc(12pt * var(--fs));
+  margin: calc(4pt * var(--fs)) 0;
 }
 
 .pr-para {
   text-align: justify;
-  font-size: 13pt;
-  line-height: 2;
-  margin-bottom: 12pt;
+  text-indent: 36pt;
+  font-size: calc(12pt * var(--fs));
+  line-height: calc(1.15 + 0.55 * var(--fs));
+  margin-top: calc(4pt * var(--fs));
+  margin-bottom: calc(8pt * var(--fs));
 }
 
 .pr-sig-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-top: 20pt;
+  margin-top: calc(12pt * var(--fs));
   gap: 20pt;
 }
 .pr-left {
   flex: 1;
+  line-height: calc(1.15 + 0.55 * var(--fs));
+}
+.pr-left-item {
+  margin-top: calc(3pt * var(--fs));
 }
 .pr-left-divider {
   width: 140px;
   border-top: 1.5px solid #000;
-  margin-top: 18pt;
+  margin-top: calc(12pt * var(--fs));
 }
 .pr-right {
   text-align: right;
   min-width: 150pt;
-  padding-top: 40pt;
+  padding-top: calc(14pt * var(--fs));
 }
 
-.pr-sig-name  { font-weight: 400; font-size: 11pt; color: #000; }
-.pr-sig-title { font-weight: 700; font-size: 14.5pt; color: #000; margin-top: 60pt; }
+.pr-sig-name  { font-weight: 400; font-size: calc(11pt * var(--fs)); color: #000; }
+.pr-sig-title { font-weight: 700; font-size: calc(14pt * var(--fs)); color: #000; margin-top: calc(34pt * var(--fs)); }
 
 .pr-footer {
   text-align: left;
-  font-size: 9pt;
+  font-size: calc(9pt * var(--fs));
   color: #333;
-  margin-top: 20pt;
-  padding-top: 8pt;
+  margin-top: calc(10pt * var(--fs));
+  padding-top: calc(4pt * var(--fs));
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -486,7 +498,7 @@ body {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm 20mm 12mm 25mm;
+    margin: 8mm 15mm 8mm 18mm;
   }
 
   html, body { 
@@ -508,6 +520,8 @@ body {
     padding: 0 !important;
     width: 100% !important;
     min-height: auto !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
     page-break-after: always !important;
     break-after: page !important;
   }
@@ -516,27 +530,7 @@ body {
     break-after: auto !important;
   }
 
-
   .pr-topright { position: absolute; top: 0; right: 0; }
-  
-  /* Compact spacing for single-page print fit */
-  .pr-para {
-    line-height: 1.8 !important;
-    margin-bottom: 8pt !important;
-  }
-  .pr-sig-row {
-    margin-top: 15pt !important;
-  }
-  .pr-center-label {
-    margin: 8pt 0 6pt !important;
-  }
-  .pr-date-row {
-    margin-top: 10pt !important;
-  }
-  .pr-footer {
-    margin-top: 15pt !important;
-    padding-top: 4pt !important;
-  }
 
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

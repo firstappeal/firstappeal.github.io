@@ -115,7 +115,6 @@
             <option value="Part-Heard">Part-Heard</option>
             <option value="Final Disposal">Final Disposal</option>
             <option value="Disposed">Disposed</option>
-            <option value="DEFECTS_PENDING">⚠ Defects Pending</option>
             <option value="LCR_PENDING">⏳ LCR Pending / Called</option>
           </select>
         </div>
@@ -295,7 +294,7 @@
           <!-- SECTION 5: PROCEDURAL STAGE & CHECKLIST -->
           <div class="form-section">
             <div class="section-title"><i class="fa-solid fa-clipboard-list"></i> 5. Procedural Stage &amp; Checklist</div>
-            <div class="form-row cols-3" style="margin-bottom: 12px;">
+            <div class="form-row cols-2" style="margin-bottom: 12px;">
               <div class="form-group">
                 <label for="case_stage">Case Stage</label>
                 <select id="case_stage" class="form-control">
@@ -317,18 +316,6 @@
                   <option value="Called">Called</option>
                   <option value="Part-LCR">Part-LCR Received</option>
                   <option value="Received">LCR Received</option>
-                </select>
-              </div>
-
-              <div class="form-group">
-                <label for="defects_pending">Stamp Report / Defects</label>
-                <select id="defects_pending" class="form-control">
-                  <option value="None">None / Defect-Free</option>
-                  <option value="Stamp Report Defects">Stamp Report Defects</option>
-                  <option value="Limitation / Condonation">Limitation / Condonation</option>
-                  <option value="Substitution Pending">Substitution / Legal Heirs</option>
-                  <option value="Notice / Talbana Deficit">Notice / Talbana Deficit</option>
-                  <option value="Other Defects">Other Defects</option>
                 </select>
               </div>
             </div>
@@ -372,7 +359,7 @@
     <script src="../shared/cases_db.js?v=4"></script>
     <script src="../shared/db.js?v=13"></script>
     <script src="../shared/case_urls.js?v=3"></script>
-  <script src="script.js?v=3"></script>
+  <script src="script.js?v=4"></script>
 </body>
 
 </html>
