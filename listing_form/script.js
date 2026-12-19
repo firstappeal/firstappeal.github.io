@@ -208,7 +208,7 @@ async function loadCaseWarningFlags() {
       return normalizeListingKey(raw).replace(/^0+(\d+\/\d{4})$/, '$1');
     };
     const ensure = k => {
-      if (!map.has(k)) map.set(k, { overdueComp: false, pendingComp: false, lcrPending: '', pendingIAs: '', newDocs: [] });
+      if (!map.has(k)) map.set(k, { overdueComp: false, pendingComp: false, lcrPending: '', pendingIAs: '', newDocs: [], newAoFilings: [] });
       return map.get(k);
     };
 
@@ -252,19 +252,32 @@ async function loadCaseWarningFlags() {
     });
 
     (updates || []).forEach(u => {
-      if (!u || u.update_type !== 'document' || u.status === 'reviewed') return;
+      if (!u || u.status === 'reviewed') return;
+      if (u.update_type !== 'document' && u.update_type !== 'ao_filing') return;
       const k = toFlagKey(u.case_no, u.case_year, u.case_key);
       if (!k) return;
       const entry = ensure(k);
-      const docType = String(u.doc_type || '').trim()
-        || String(u.title || '').replace(/^New Document Received:\s*/i, '').trim()
-        || 'Document';
-      const recDate = String(u.receiving_date || u.date_detected || (u.detected_at || '').slice(0, 10) || '').trim();
-      entry.newDocs.push({
-        docType,
-        receivingDate: recDate,
-        receivedFrom: String(u.received_from || '').trim()
-      });
+      if (u.update_type === 'document') {
+        const docType = String(u.doc_type || '').trim()
+          || String(u.title || '').replace(/^New Document Received:\s*/i, '').trim()
+          || 'Document';
+        const recDate = String(u.receiving_date || u.date_detected || (u.detected_at || '').slice(0, 10) || '').trim();
+        entry.newDocs.push({
+          type: docType,
+          meta: [String(u.received_from || '').trim(), recDate].filter(Boolean).join(' • ')
+        });
+      } else {
+        const aoDocType = String(u.document_type || '').trim()
+          || String(u.title || '').replace(/^New AO Filing:\s*/i, '').trim()
+          || 'AO Filing';
+        const filingDate = String(u.ao_filing_date || u.date_detected || (u.detected_at || '').slice(0, 10) || '').trim();
+        const filedBy = String(u.filed_by || '').trim();
+        const aoNo = String(u.ao_number || '').trim();
+        entry.newAoFilings.push({
+          type: aoDocType,
+          meta: [aoNo ? `AO ${aoNo}` : '', filedBy, filingDate].filter(Boolean).join(' • ')
+        });
+      }
     });
 
     CASE_WARNING_FLAGS = map;
@@ -303,20 +316,22 @@ function refreshRowWarnings(tr) {
   if (f.overdueComp) pills.push('<span class="lf-warn-pill red">Overdue Compliance</span>');
   else if (f.pendingComp) pills.push('<span class="lf-warn-pill amber">Pending Compliance</span>');
   if (f.lcrPending) pills.push(`<span class="lf-warn-pill blue">LCR: ${escPrintHtml(f.lcrPending)}</span>`);
-  if (f.newDocs && f.newDocs.length) {
-    const distinctTypes = [...new Set(f.newDocs.map(d => d.docType))];
-    const label = f.newDocs.length === 1
-      ? `New Doc: ${distinctTypes[0]}`
+  const buildUpdateLinkPill = (items, singularPrefix, pluralPrefix, colorClass, filterParam) => {
+    if (!items || !items.length) return '';
+    const distinctTypes = [...new Set(items.map(item => item.type))];
+    const label = items.length === 1
+      ? `${singularPrefix}: ${distinctTypes[0]}`
       : (distinctTypes.length === 1
-        ? `${f.newDocs.length} New Docs: ${distinctTypes[0]}`
-        : `${f.newDocs.length} New Docs (${distinctTypes.slice(0, 2).join(', ')}${distinctTypes.length > 2 ? ', …' : ''})`);
-    const tooltip = f.newDocs.map(d => {
-      const meta = [d.receivedFrom, d.receivingDate].filter(Boolean).join(' • ');
-      return meta ? `${d.docType} (${meta})` : d.docType;
-    }).join('\n');
-    const href = `../case_updates/index.html?filter=documents&search=${encodeURIComponent(key)}`;
-    pills.push(`<a class="lf-warn-pill green" href="${href}" target="_blank" rel="noopener noreferrer" title="${escPrintHtml(tooltip)}">${escPrintHtml(label)}</a>`);
-  }
+        ? `${items.length} ${pluralPrefix}: ${distinctTypes[0]}`
+        : `${items.length} ${pluralPrefix} (${distinctTypes.slice(0, 2).join(', ')}${distinctTypes.length > 2 ? ', …' : ''})`);
+    const tooltip = items.map(item => (item.meta ? `${item.type} (${item.meta})` : item.type)).join('\n');
+    const href = `../case_updates/index.html?filter=${filterParam}&search=${encodeURIComponent(key)}`;
+    return `<a class="lf-warn-pill ${colorClass}" href="${href}" target="_blank" rel="noopener noreferrer" title="${escPrintHtml(tooltip)}">${escPrintHtml(label)}</a>`;
+  };
+  const docPill = buildUpdateLinkPill(f.newDocs, 'New Doc', 'New Docs', 'green', 'documents');
+  if (docPill) pills.push(docPill);
+  const aoPill = buildUpdateLinkPill(f.newAoFilings, 'New AO', 'New AO Filings', 'purple', 'ao_filings');
+  if (aoPill) pills.push(aoPill);
   if (pills.length) {
     box.innerHTML = pills.join('');
     box.style.display = 'flex';
